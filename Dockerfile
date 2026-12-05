@@ -1,8 +1,8 @@
-# Этап сборки
-FROM gradle:8.14-jdk17 AS build
+# Этап сборки: Gradle-wrapper проекта (Spring Boot 4 требует Gradle 8.14+)
+FROM eclipse-temurin:17-jdk AS build
 WORKDIR /app
 COPY . .
-RUN gradle bootJar --no-daemon
+RUN chmod +x gradlew && ./gradlew bootJar --no-daemon
 
 # Этап запуска
 FROM eclipse-temurin:17-jre

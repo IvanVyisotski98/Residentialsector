@@ -1,9 +1,13 @@
 package by.mvd.residential.model.entity
 
 import jakarta.persistence.*
+import com.fasterxml.jackson.annotation.JsonIgnore
+import java.util.UUID
 
 @Entity
-@Table(name = "sector_logs")
+@Table(name = "sector_logs", uniqueConstraints = [
+    UniqueConstraint(name = "uk_sector_log_owner_request", columnNames = ["owner_id", "owner_request_id"])
+])
 data class SectorLog(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -24,5 +28,13 @@ data class SectorLog(
     val isWatchListed: Boolean = false,
 
     @Column(name = "user_id")
-    val userId: Long = 0
+    val userId: Long = 0,
+
+    @Column(name = "owner_request_id")
+    val clientRequestId: UUID? = null,
+
+    // Исторический user_id задавал клиент. Только owner_id устанавливается по сессии.
+    @get:JsonIgnore
+    @Column(name = "owner_id", updatable = false)
+    val ownerId: Long? = null
 )
