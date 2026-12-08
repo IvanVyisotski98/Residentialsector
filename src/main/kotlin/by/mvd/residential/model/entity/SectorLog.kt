@@ -4,6 +4,9 @@ import jakarta.persistence.*
 import com.fasterxml.jackson.annotation.JsonIgnore
 import java.util.UUID
 
+enum class PremisesStatus { RESIDENTIAL, VACANT, ABANDONED }
+enum class CitizenSex { MALE, FEMALE }
+
 @Entity
 @Table(name = "sector_logs", uniqueConstraints = [
     UniqueConstraint(name = "uk_sector_log_owner_request", columnNames = ["owner_id", "owner_request_id"])
@@ -36,5 +39,10 @@ data class SectorLog(
     // Исторический user_id задавал клиент. Только owner_id устанавливается по сессии.
     @get:JsonIgnore
     @Column(name = "owner_id", updatable = false)
-    val ownerId: Long? = null
+    val ownerId: Long? = null,
+    @Enumerated(EnumType.STRING)
+    val premisesStatus: PremisesStatus? = null,
+    @Enumerated(EnumType.STRING)
+    val sex: CitizenSex? = null,
+    val apartment: String? = null
 )

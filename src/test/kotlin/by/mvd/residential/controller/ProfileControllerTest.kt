@@ -143,7 +143,7 @@ class ProfileControllerTest {
             val result = mockMvc.post("/api/me/sector-logs") {
                 header("Authorization", bearer)
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"fullName":"Общее имя","userId":${user.id},"clientRequestId":"$key","isWatchListed":$watch}"""
+                content = """{"fullName":"Общее имя","house":"1","userId":${user.id},"clientRequestId":"$key","isWatchListed":$watch}"""
             }.andExpect { status { isOk() } }.andReturn().response
             return mapper.readTree(result.contentAsByteArray).get("id").asLong()
         }
@@ -193,6 +193,23 @@ class ProfileControllerTest {
             jsonPath("$.totalResidents") { value(4) }
             jsonPath("$.totalApartments") { value(2) }
             jsonPath("$.percent") { value(50) }
+        }
+    }
+
+    @Test
+    fun `новые поля карточки сохраняются и возвращаются сотруднику`() {
+        mockMvc.post("/api/me/sector-logs") {
+            header("Authorization", token)
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"house":"8","apartment":"4","premisesStatus":"RESIDENTIAL","sex":"FEMALE"}"""
+        }.andExpect { status { isOk() } }
+        mockMvc.get("/api/me/sector-logs") { header("Authorization", token) }.andExpect {
+            jsonPath("$[0].apartment") { value("4") }
+            jsonPath("$[0].sex") { value("FEMALE") }
+            jsonPath("$[0].premisesStatus") { value("RESIDENTIAL") }
+        }
+        mockMvc.get("/api/me/dashboard") { header("Authorization", token) }.andExpect {
+            jsonPath("$.supportsPremisesDetails") { value(true) }
         }
     }
 
