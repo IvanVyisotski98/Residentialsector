@@ -1,0 +1,245 @@
+"use strict";
+
+const $ = id => document.getElementById(id);
+const labels = { RESIDENTIAL: "Жилое", VACANT: "Пустующее", ABANDONED: "Заброшенное" };
+const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("journal-session") : null;
+let generation = 0, page = 0, pages = 0, query = "", statusFilter = "";
+let listRequest = 0, cardRequest = 0, idleTimer;
+let requests = new AbortController();
+const logoutFlag = "journal-logout-pending";
+
+function reset() {
+  generation++;
+  listRequest++;
+  cardRequest++;
+  requests.abort();
+  requests = new AbortController();
+  clearTimeout(idleTimer);
+  if ($("detail").open) $("detail").close();
+  $("detail-fields").replaceChildren();
+  $("detail-title").textContent = "";
+  $("detail-message").textContent = "";
+  $("rows").replaceChildren();
+  $("table").hidden = $("pager").hidden = true;
+  $("list-message").textContent = $("count").textContent = "";
+  $("employee").textContent = $("department").textContent = "";
+  $("filters").reset();
+  $("login-form").reset();
+  $("password").type = "password";
+  $("reveal").textContent = "Показать";
+  $("reveal").setAttribute("aria-label", "Показать пароль");
+  $("reveal").setAttribute("aria-pressed", "false");
+  $("enter").disabled = false;
+  page = pages = 0;
+  query = statusFilter = "";
+  $("journal").hidden = $("account").hidden = $("signin").hidden = true;
+  $("header-caption").hidden = false;
+}
+function signIn(message = "") {
+  reset();
+  $("startup").hidden = true;
+  $("signin").hidden = false;
+  $("login-message").textContent = message;
+  $("login").focus({preventScroll:true});
+  drawPlan();
+}
+async function api(path, method = "GET", data) {
+  const response = await fetch("/web/" + path, {
+    method, credentials: "same-origin", mode: "same-origin", cache: "no-store", redirect: "error",
+    signal: requests.signal,
+    headers: data === undefined ? {"X-Journal-Request":"1"} : {"X-Journal-Request":"1", "Content-Type":"application/json"},
+    body: data === undefined ? undefined : JSON.stringify(data)
+  });
+  if (!response.ok) throw Object.assign(new Error(), { status: response.status });
+  return response.status === 204 ? null : response.json();
+}
+function armIdle() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { void logout("Сеанс завершён. Войдите снова."); }, 20 * 60 * 1000);
+}
+function report(error, target, fallback) {
+  if (error.name === "AbortError") return;
+  if (error.status === 401) signIn("Сеанс завершён. Войдите снова.");
+  else $(target).textContent = fallback;
+}
+function showEmployee(person) {
+  $("startup").hidden = $("signin").hidden = $("header-caption").hidden = true;
+  $("account").hidden = $("journal").hidden = false;
+  $("employee").textContent = person.fullName;
+  $("department").textContent = person.department;
+  $("journal-title").focus({preventScroll:true});
+  armIdle();
+  void loadPage(0);
+}
+async function restore() {
+  reset();
+  const version = generation;
+  $("startup").hidden = false;
+  if (localStorage.getItem(logoutFlag)) { await logout(); return; }
+  try {
+    const employee = await api("session");
+    if (version === generation) showEmployee(employee);
+  } catch (error) {
+    if (version === generation) signIn(error.status === 401 ? "" : "Сервер недоступен. Проверьте подключение и повторите вход.");
+  }
+}
+$("login-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const version = generation;
+  const input = {login: $("login").value.trim(), password: $("password").value};
+  $("password").value = "";
+  $("login-message").textContent = "";
+  $("enter").disabled = true;
+  try {
+    const employee = await api("session", "POST", input);
+    if (version !== generation) return;
+    localStorage.removeItem(logoutFlag);
+    channel?.postMessage("changed");
+    reset();
+    showEmployee(employee);
+  } catch (error) {
+    if (version !== generation) return;
+    $("login-message").textContent = error.status === 401 ? "Неверный логин или пароль." : "Не удалось связаться с сервером. Повторите вход.";
+    $("password").focus();
+  } finally { if (version === generation) $("enter").disabled = false; }
+});
+$("reveal").addEventListener("click", () => {
+  const show = $("password").type === "password";
+  $("password").type = show ? "text" : "password";
+  $("reveal").textContent = show ? "Скрыть" : "Показать";
+  $("reveal").setAttribute("aria-label", show ? "Скрыть пароль" : "Показать пароль");
+  $("reveal").setAttribute("aria-pressed", String(show));
+});
+async function logout(message = "") {
+  localStorage.setItem(logoutFlag, "1");
+  reset();
+  const version = generation;
+  $("startup").hidden = false;
+  $("startup").textContent = "Завершаем сеанс…";
+  try {
+    await api("session", "DELETE");
+    if (version !== generation) return;
+    localStorage.removeItem(logoutFlag);
+    channel?.postMessage("ended");
+    signIn(message);
+  } catch {
+    if (version === generation) signIn("Данные скрыты. Для завершения сеанса восстановите связь с сервером.");
+  }
+}
+$("logout").addEventListener("click", () => { void logout(); });
+window.addEventListener("online", () => { if (localStorage.getItem(logoutFlag)) void logout(); });
+window.addEventListener("storage", event => { if (event.key === logoutFlag && event.newValue) signIn(); });
+if (channel) channel.onmessage = event => { if (event.data === "ended") signIn(); else if (event.data === "changed") void restore(); };
+window.addEventListener("pagehide", reset);
+window.addEventListener("pageshow", () => { $("startup").textContent = "Открываем журнал…"; void restore(); });
+
+function element(tag, value, className) {
+  const el = document.createElement(tag);
+  if (value !== undefined) el.textContent = value;
+  if (className) el.className = className;
+  return el;
+}
+function badge(status) {
+  return element("span", labels[status] || "Не указано", "chip " + (status || "").toLowerCase());
+}
+function listRow(record) {
+  const tr = element("tr");
+  const name = record.fullName || "Карточка помещения";
+  tr.append(element("td", name), element("td", record.address || "—"));
+  const type = element("td"); type.append(badge(record.status));
+  const action = element("button", "Открыть →", "open-record");
+  action.type = "button";
+  action.setAttribute("aria-label", "Открыть карточку: " + name);
+  action.addEventListener("click", () => { void openRecord(record.id); });
+  const last = element("td"); last.append(action);
+  tr.append(type, element("td", record.date || "—"), last);
+  return tr;
+}
+async function loadPage(number) {
+  const turn = ++listRequest;
+  $("rows").replaceChildren();
+  $("table").hidden = $("pager").hidden = true;
+  $("count").textContent = "";
+  $("list-message").hidden = false;
+  $("list-message").textContent = "Загружаем записи…";
+  try {
+    const result = await api("records/search", "POST", {query, status: statusFilter || null, page:number});
+    if (turn !== listRequest) return;
+    armIdle();
+    if (number > 0 && number >= result.pages) { await loadPage(Math.max(0,result.pages - 1)); return; }
+    pages = result.pages; page = number;
+    $("rows").replaceChildren(...result.records.map(listRow));
+    $("count").textContent = "Всего: " + result.total;
+    $("table").hidden = !result.records.length;
+    $("list-message").hidden = Boolean(result.records.length);
+    $("list-message").textContent = query || statusFilter ? "По этим условиям записей нет. Измените поиск или статус помещения." : "В вашем журнале пока нет записей. Здесь появятся карточки, отправленные с телефона.";
+    $("page-label").textContent = (page + 1) + " из " + pages;
+    $("prev").disabled = page === 0;
+    $("next").disabled = page + 1 >= pages;
+    $("pager").hidden = pages <= 1;
+  } catch (error) { if (turn === listRequest) report(error, "list-message", "Не удалось загрузить журнал. Проверьте связь и нажмите «Обновить»."); }
+}
+function applyFilters() {
+  query = $("query").value.trim(); statusFilter = $("status").value;
+  void loadPage(0);
+}
+$("filters").addEventListener("submit", event => { event.preventDefault(); applyFilters(); });
+$("status").addEventListener("change", applyFilters);
+$("refresh").addEventListener("click", applyFilters);
+$("prev").addEventListener("click", () => { if (page > 0) void loadPage(page - 1); });
+$("next").addEventListener("click", () => { if (page + 1 < pages) void loadPage(page + 1); });
+$("close").addEventListener("click", () => $("detail").close());
+$("detail").addEventListener("close", () => { cardRequest++; $("detail-fields").replaceChildren(); $("detail-title").textContent = $("detail-message").textContent = ""; });
+async function openRecord(id) {
+  const turn = ++cardRequest;
+  $("detail-title").textContent = "Загрузка…";
+  $("detail-message").textContent = "";
+  $("detail-fields").replaceChildren();
+  $("detail").showModal();
+  try {
+    const detail = await api("records/" + encodeURIComponent(id));
+    if (turn !== cardRequest || !$("detail").open) return;
+    armIdle();
+    const r = detail.record;
+    $("detail-title").textContent = r.fullName || "Карточка помещения";
+    $("detail-message").textContent = r.address || "Адрес не указан";
+    const list = element("dl");
+    const fields = [["Статус помещения", labels[r.status]], ["Дата обхода",r.date]];
+    if (r.status === "RESIDENTIAL" || r.fullName) {
+      fields.push(["Дата рождения",detail.birthDate], ["Пол", {MALE:"Мужской",FEMALE:"Женский"}[detail.sex]],
+        ["Телефон",detail.phone], ["Место работы",detail.workPlace], ["Владелец оружия",detail.hasWeapon ? "Да" : "Нет"]);
+    }
+    if (r.status === "RESIDENTIAL") {
+      fields.push(["На учёте как притон",detail.isWatchListed ? "Да" : "Нет"], ["Проживающие",detail.residentsInfo]);
+    }
+    fields.push(["Заметки",detail.notes]);
+    for (const [label, value] of fields) {
+      const field = element("div", undefined, "field"); field.append(element("dt",label),element("dd",value || "—")); list.append(field);
+    }
+    $("detail-fields").append(list);
+  } catch (error) {
+    if (turn !== cardRequest) return;
+    $("detail-title").textContent = "Карточка записи";
+    report(error, "detail-message", error.status === 404 ? "Карточка больше недоступна." : "Не удалось загрузить карточку. Закройте её и попробуйте снова.");
+  }
+}
+
+// Условная схема кварталов на обложке. Координаты и данные жителей не используются.
+function drawPlan() {
+  const canvas = $("plan"), ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0,0,w,h); ctx.save();
+  ctx.translate(w * .47,h * .5); ctx.transform(1,-.28,.45,.82,0,0);
+  for (let x = -6; x <= 6; x++) for (let y = -5; y <= 5; y++) {
+    const a = x*110, b=y*82;
+    const feature = (x === 0 && y === 0);
+    ctx.strokeStyle = feature ? "#c4df99" : "#547e6c"; ctx.lineWidth = feature ? 2 : 1;
+    ctx.fillStyle = feature ? "#497057" : ((x+y)%3 ? "#214b3f" : "#285343");
+    ctx.beginPath(); ctx.rect(a,b,100,72); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = feature ? "#9dbd88" : "#3e6552";
+    ctx.fillRect(a+7,b+8,58,8); ctx.fillRect(a+7,b+16,10,22);
+    ctx.fillRect(a+72,b+8,18,30); ctx.fillRect(a+27,b+45,60,14);
+  }
+  ctx.restore();
+}

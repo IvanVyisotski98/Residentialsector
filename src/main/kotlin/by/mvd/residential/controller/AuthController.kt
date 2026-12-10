@@ -2,9 +2,8 @@ package by.mvd.residential.controller
 
 import by.mvd.residential.dto.LoginRequest
 import by.mvd.residential.dto.LoginResponse
-import by.mvd.residential.repository.UserRepository
+import by.mvd.residential.security.EmployeeCredentials
 import by.mvd.residential.security.CurrentUserResolver
-import by.mvd.residential.security.PasswordHasher
 import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
@@ -13,16 +12,15 @@ import org.springframework.web.bind.annotation.*
 @RequestMapping("/api/auth")
 @CrossOrigin(origins = ["*"])
 class AuthController(
-    private val userRepository: UserRepository,
-    private val sessions: CurrentUserResolver,
-    private val passwords: PasswordHasher
+    private val credentials: EmployeeCredentials,
+    private val sessions: CurrentUserResolver
 ) {
 
     @PostMapping("/login")
     fun login(@RequestBody request: LoginRequest): ResponseEntity<Any> {
-        val user = userRepository.findByLogin(request.login)
+        val user = credentials.authenticate(request)
 
-        return if (user != null && passwords.matches(request.password, user.passwordHash)) {
+        return if (user != null) {
             ResponseEntity.ok(
                 LoginResponse(
                     token = sessions.issue(user),

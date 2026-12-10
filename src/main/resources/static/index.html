@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#183c36">
+  <title>Жилой сектор · Журнал участка</title>
+  <link rel="icon" href="/journal/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/journal/journal.css">
+  <script src="/journal/journal.js" defer></script>
+</head>
+<body>
+<header class="masthead">
+  <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Жилой сектор</div>
+  <div id="account" class="account" hidden><span id="employee"></span><button id="logout" class="quiet" type="button">Выйти</button></div>
+  <span class="header-caption" id="header-caption">Журнал участка</span>
+</header>
+<main>
+  <p id="startup" class="startup" role="status">Открываем журнал…</p>
+  <section id="signin" class="signin" aria-labelledby="signin-title" hidden>
+    <div class="cover">
+      <canvas id="plan" aria-hidden="true" width="740" height="420"></canvas>
+      <div class="cover-copy"><div class="cover-rule"></div><h2>Журнал <br>участка</h2><p>Карточки жителей и жилых помещений вашего участка.</p></div>
+    </div>
+    <div class="login-panel">
+      <form id="login-form" method="post">
+        <h1 id="signin-title">Вход для сотрудников</h1>
+        <p class="intro">Используйте логин и пароль от мобильного приложения.</p>
+        <label for="login">Логин</label><input id="login" name="username" autocomplete="username" required maxlength="255" spellcheck="false" autocapitalize="none">
+        <label for="password">Пароль</label><div class="password-field"><input id="password" type="password" name="password" autocomplete="current-password" required><button type="button" class="reveal" id="reveal" aria-label="Показать пароль" aria-pressed="false">Показать</button></div>
+        <p class="feedback" id="login-message" role="status"></p>
+        <button id="enter" type="submit" class="primary">Войти в журнал <span aria-hidden="true">→</span></button>
+      </form>
+    </div>
+  </section>
+  <section id="journal" hidden aria-labelledby="journal-title">
+    <div class="journal-heading"><div><h1 id="journal-title" tabindex="-1">Журнал участка</h1><p id="department"></p></div>
+      <button id="refresh" class="secondary" type="button">↻ &nbsp;Обновить</button>
+    </div>
+    <div class="ledger">
+      <form id="filters" role="search">
+        <div class="search-field"><label for="query">Поиск по журналу</label><input id="query" type="search" maxlength="160" placeholder="ФИО, улица или дом" autocomplete="off"></div>
+        <div class="filter-field"><label for="status">Статус помещения</label><select id="status"><option value="">Все помещения</option><option value="RESIDENTIAL">Жилые</option><option value="VACANT">Пустующие</option><option value="ABANDONED">Заброшенные</option></select></div>
+        <button class="primary" type="submit">Найти</button>
+      </form>
+      <div class="list-heading"><h2>Записи</h2><span id="count" aria-live="polite"></span></div>
+      <div class="scroll-table"><table id="table" hidden>
+        <thead><tr><th scope="col">Житель / помещение</th><th scope="col">Адрес</th><th scope="col">Статус</th><th scope="col">Дата обхода</th><th scope="col"><span class="sr">Карточка</span></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <div id="list-message" class="list-message" role="status"></div>
+      <div class="page-controls" id="pager" hidden><button type="button" class="secondary" id="prev">← Назад</button><span id="page-label"></span><button type="button" class="secondary" id="next">Далее →</button></div>
+    </div>
+  </section>
+</main>
+<dialog id="detail" aria-labelledby="detail-title">
+  <div class="dialog-top"><span>Карточка записи</span><button type="button" id="close" class="quiet" aria-label="Закрыть карточку">Закрыть ×</button></div>
+  <div class="dialog-body"><h2 id="detail-title">Загрузка…</h2><p id="detail-message" role="status"></p><div id="detail-fields"></div></div>
+</dialog>
+<noscript>Для работы журнала включите JavaScript в браузере.</noscript>
+</body></html>
