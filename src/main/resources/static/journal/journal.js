@@ -3,7 +3,8 @@
 const $ = id => document.getElementById(id);
 const labels = { RESIDENTIAL: "Жилое", VACANT: "Пустующее", ABANDONED: "Заброшенное" };
 const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("journal-session") : null;
-let generation = 0, page = 0, pages = 0, query = "", statusFilter = "";
+const defaultFilters = {query:"", status:null, order:"NEWEST", from:null, through:null};
+let generation = 0, page = 0, pages = 0, filters = defaultFilters;
 let listRequest = 0, cardRequest = 0, idleTimer;
 let requests = new AbortController();
 const logoutFlag = "journal-logout-pending";
@@ -24,6 +25,10 @@ function reset() {
   $("list-message").textContent = $("count").textContent = "";
   $("employee").textContent = $("department").textContent = "";
   $("filters").reset();
+  setRangeVisibility(false);
+  $("freshness").hidden = true;
+  $("received-at").textContent = "";
+  $("received-at").removeAttribute("datetime");
   $("login-form").reset();
   $("password").type = "password";
   $("reveal").textContent = "Показать";
@@ -31,7 +36,7 @@ function reset() {
   $("reveal").setAttribute("aria-pressed", "false");
   $("enter").disabled = false;
   page = pages = 0;
-  query = statusFilter = "";
+  filters = defaultFilters;
   $("journal").hidden = $("account").hidden = $("signin").hidden = true;
   $("header-caption").hidden = false;
 }
@@ -163,29 +168,66 @@ async function loadPage(number) {
   $("list-message").hidden = false;
   $("list-message").textContent = "Загружаем записи…";
   try {
-    const result = await api("records/search", "POST", {query, status: statusFilter || null, page:number});
+    const result = await api("records/search", "POST", {...filters, page:number});
     if (turn !== listRequest) return;
     armIdle();
     if (number > 0 && number >= result.pages) { await loadPage(Math.max(0,result.pages - 1)); return; }
     pages = result.pages; page = number;
+    const received = new Date();
+    $("received-at").dateTime = received.toISOString();
+    $("received-at").textContent = received.toLocaleString("ru-RU", {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"});
+    $("freshness").hidden = false;
     $("rows").replaceChildren(...result.records.map(listRow));
     $("count").textContent = "Всего: " + result.total;
     $("table").hidden = !result.records.length;
     $("list-message").hidden = Boolean(result.records.length);
-    $("list-message").textContent = query || statusFilter ? "По этим условиям записей нет. Измените поиск или статус помещения." : "В вашем журнале пока нет записей. Здесь появятся карточки, отправленные с телефона.";
+    $("list-message").textContent = filters.query || filters.status || filters.from || filters.through ? "По этим условиям записей нет. Измените поиск, период или статус помещения." : "В вашем журнале пока нет записей. Здесь появятся карточки, отправленные с телефона.";
     $("page-label").textContent = (page + 1) + " из " + pages;
     $("prev").disabled = page === 0;
     $("next").disabled = page + 1 >= pages;
     $("pager").hidden = pages <= 1;
   } catch (error) { if (turn === listRequest) report(error, "list-message", "Не удалось загрузить журнал. Проверьте связь и нажмите «Обновить»."); }
 }
-function applyFilters() {
-  query = $("query").value.trim(); statusFilter = $("status").value;
-  void loadPage(0);
+function calendarDate(date) {
+  const pad = number => String(number).padStart(2, "0");
+  return [date.getFullYear(), pad(date.getMonth()+1), pad(date.getDate())].join("-");
+}
+function setRangeVisibility(custom) {
+  $("date-range").hidden = !custom;
+  $("date-from").disabled = $("date-through").disabled = !custom;
+  $("date-through").setCustomValidity("");
+}
+function validateRange() {
+  const invalid = $("period").value === "custom" && $("date-through").value && $("date-from").value > $("date-through").value;
+  $("date-through").setCustomValidity(invalid ? "Дата окончания должна быть не раньше даты начала." : "");
+}
+function applyFilters(keepPage = false) {
+  validateRange();
+  if (!$("filters").reportValidity()) return;
+  const period = $("period").value;
+  const today = new Date();
+  const first = new Date(today);
+  if (period === "week") first.setDate(first.getDate() - 6);
+  const next = {query:$("query").value.trim(), status:$("status").value || null, order:$("order").value, from:null, through:null};
+  if (period === "today" || period === "week") {
+    next.from = calendarDate(first); next.through = calendarDate(today);
+  } else if (period === "custom") {
+    next.from = $("date-from").value; next.through = $("date-through").value;
+  }
+  const target = keepPage && Object.keys(next).every(key => next[key] === filters[key]) ? page : 0;
+  filters = next;
+  void loadPage(target);
 }
 $("filters").addEventListener("submit", event => { event.preventDefault(); applyFilters(); });
-$("status").addEventListener("change", applyFilters);
-$("refresh").addEventListener("click", applyFilters);
+$("status").addEventListener("change", () => applyFilters());
+$("order").addEventListener("change", () => applyFilters());
+$("period").addEventListener("change", () => {
+  const custom = $("period").value === "custom";
+  setRangeVisibility(custom);
+  if (custom) $("date-from").focus(); else applyFilters();
+});
+$("date-range").addEventListener("input", validateRange);
+$("refresh").addEventListener("click", () => applyFilters(true));
 $("prev").addEventListener("click", () => { if (page > 0) void loadPage(page - 1); });
 $("next").addEventListener("click", () => { if (page + 1 < pages) void loadPage(page + 1); });
 $("close").addEventListener("click", () => $("detail").close());
