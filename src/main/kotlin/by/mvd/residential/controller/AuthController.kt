@@ -1,6 +1,8 @@
 package by.mvd.residential.controller
 
 import by.mvd.residential.dto.LoginRequest
+import by.mvd.residential.model.entity.scopeLabel
+import by.mvd.residential.model.entity.AccessRole
 import by.mvd.residential.dto.LoginResponse
 import by.mvd.residential.security.EmployeeCredentials
 import by.mvd.residential.security.CurrentUserResolver
@@ -20,12 +22,17 @@ class AuthController(
     fun login(@RequestBody request: LoginRequest): ResponseEntity<Any> {
         val user = credentials.authenticate(request)
 
+        if (user?.accessRole == AccessRole.ADMIN) {
+            return ResponseEntity.status(403).body(mapOf("error" to "Управление сотрудниками доступно на сайте"))
+        }
         return if (user != null) {
             ResponseEntity.ok(
                 LoginResponse(
                     token = sessions.issue(user),
                     fullName = user.fullName,
-                    userId = user.id
+                    userId = user.id,
+                    role = user.accessRole.name,
+                    scope = user.scopeLabel()
                 )
             )
         } else {

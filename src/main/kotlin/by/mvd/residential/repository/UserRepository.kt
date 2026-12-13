@@ -17,6 +17,15 @@ interface UserRepository : JpaRepository<User, Long> {
     @Query("select u from User u where u.id = :id")
     fun lockById(id: Long): User?
 
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update User u set u.blocked = :blocked, u.accessVersion = u.accessVersion + 1 where u.id = :id")
+    fun changeBlocked(id: Long, blocked: Boolean): Int
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""update User u set u.accessUnit = :unit, u.accessRegion = :region, u.accessDistrict = :district
+        where u.id = :id and u.accessUnit is null and u.accessRegion is null and u.accessDistrict is null""")
+    fun assignLegacyOfficer(id: Long, unit: String, region: String, district: String): Int
+
     fun findFirst50ByPasswordHashIsNullOrderByIdAsc(): List<User>
 
     @Transactional

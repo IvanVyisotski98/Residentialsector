@@ -2,6 +2,7 @@ package by.mvd.residential.security
 
 import by.mvd.residential.model.entity.ApiSession
 import by.mvd.residential.model.entity.User
+import by.mvd.residential.model.entity.validAccess
 import by.mvd.residential.repository.ApiSessionRepository
 import by.mvd.residential.repository.UserRepository
 import org.springframework.beans.factory.annotation.Value
@@ -33,7 +34,7 @@ class CurrentUserResolver(
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
         val now = Instant.now()
         sessions.deleteExpired(now)
-        sessions.save(ApiSession(hash(token), user.id, now.plus(ttl)))
+        sessions.save(ApiSession(hash(token), user.id, now.plus(ttl), user.accessVersion))
         return token
     }
 
@@ -41,7 +42,9 @@ class CurrentUserResolver(
         val key = sessionKey(authorizationHeader) ?: return null
         val session = sessions.findById(key).orElse(null) ?: return null
         if (!session.expiresAt.isAfter(Instant.now())) return null
-        return users.findById(session.userId).orElse(null)
+        return users.findById(session.userId).orElse(null)?.takeIf {
+            it.validAccess() && it.accessVersion == session.accessVersion
+        }
     }
 
     private fun hash(token: String): String {
