@@ -46,7 +46,6 @@ function signIn(message = "") {
   $("signin").hidden = false;
   $("login-message").textContent = message;
   $("login").focus({preventScroll:true});
-  drawPlan();
 }
 async function api(path, method = "GET", data) {
   const response = await fetch("/web/" + path, {
@@ -147,10 +146,28 @@ function element(tag, value, className) {
 function badge(status) {
   return element("span", labels[status] || "Не указано", "chip " + (status || "").toLowerCase());
 }
+function avatar(person) {
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS(icon.namespaceURI, "use");
+  use.setAttribute("href", person ? "#person" : "#house");
+  icon.append(use);
+  const circle = element("span", undefined, "avatar");
+  circle.setAttribute("aria-hidden", "true");
+  circle.append(icon);
+  return circle;
+}
+function recordName(record) {
+  const status = labels[record.status];
+  return record.fullName || (status ? status + " помещение" : "Карточка помещения");
+}
 function listRow(record) {
   const tr = element("tr");
-  const name = record.fullName || "Карточка помещения";
-  tr.append(element("td", name), element("td", record.address || "—"));
+  const name = recordName(record);
+  const first = element("td");
+  const identity = element("div", undefined, "resident");
+  identity.append(avatar(Boolean(record.fullName)), element("span", name));
+  first.append(identity);
+  tr.append(first, element("td", record.address || "—"));
   const type = element("td"); type.append(badge(record.status));
   const action = element("button", "Открыть →", "open-record");
   action.type = "button";
@@ -234,6 +251,8 @@ $("close").addEventListener("click", () => $("detail").close());
 $("detail").addEventListener("close", () => { cardRequest++; $("detail-fields").replaceChildren(); $("detail-title").textContent = $("detail-message").textContent = ""; });
 async function openRecord(id) {
   const turn = ++cardRequest;
+  $("detail-caption").textContent = "Карточка записи";
+  $("detail-avatar").replaceChildren();
   $("detail-title").textContent = "Загрузка…";
   $("detail-message").textContent = "";
   $("detail-fields").replaceChildren();
@@ -243,10 +262,12 @@ async function openRecord(id) {
     if (turn !== cardRequest || !$("detail").open) return;
     armIdle();
     const r = detail.record;
-    $("detail-title").textContent = r.fullName || "Карточка помещения";
+    $("detail-caption").textContent = r.fullName ? "Карточка гражданина" : "Карточка помещения";
+    $("detail-avatar").replaceChildren(avatar(Boolean(r.fullName)));
+    $("detail-title").textContent = recordName(r);
     $("detail-message").textContent = r.address || "Адрес не указан";
     const list = element("dl");
-    const fields = [["Статус помещения", labels[r.status]], ["Дата обхода",r.date]];
+    const fields = [["Статус помещения", badge(r.status)], ["Дата обхода",r.date]];
     if (r.status === "RESIDENTIAL" || r.fullName) {
       fields.push(["Дата рождения",detail.birthDate], ["Пол", {MALE:"Мужской",FEMALE:"Женский"}[detail.sex]],
         ["Телефон",detail.phone], ["Место работы",detail.workPlace], ["Владелец оружия",detail.hasWeapon ? "Да" : "Нет"]);
@@ -256,7 +277,11 @@ async function openRecord(id) {
     }
     fields.push(["Заметки",detail.notes]);
     for (const [label, value] of fields) {
-      const field = element("div", undefined, "field"); field.append(element("dt",label),element("dd",value || "—")); list.append(field);
+      const field = element("div", undefined, "field");
+      const content = element("dd");
+      content.append(value || "—");
+      field.append(element("dt", label), content);
+      list.append(field);
     }
     $("detail-fields").append(list);
   } catch (error) {
@@ -264,24 +289,4 @@ async function openRecord(id) {
     $("detail-title").textContent = "Карточка записи";
     report(error, "detail-message", error.status === 404 ? "Карточка больше недоступна." : "Не удалось загрузить карточку. Закройте её и попробуйте снова.");
   }
-}
-
-// Условная схема кварталов на обложке. Координаты и данные жителей не используются.
-function drawPlan() {
-  const canvas = $("plan"), ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const w = canvas.width, h = canvas.height;
-  ctx.clearRect(0,0,w,h); ctx.save();
-  ctx.translate(w * .47,h * .5); ctx.transform(1,-.28,.45,.82,0,0);
-  for (let x = -6; x <= 6; x++) for (let y = -5; y <= 5; y++) {
-    const a = x*110, b=y*82;
-    const feature = (x === 0 && y === 0);
-    ctx.strokeStyle = feature ? "#c4df99" : "#547e6c"; ctx.lineWidth = feature ? 2 : 1;
-    ctx.fillStyle = feature ? "#497057" : ((x+y)%3 ? "#214b3f" : "#285343");
-    ctx.beginPath(); ctx.rect(a,b,100,72); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = feature ? "#9dbd88" : "#3e6552";
-    ctx.fillRect(a+7,b+8,58,8); ctx.fillRect(a+7,b+16,10,22);
-    ctx.fillRect(a+72,b+8,18,30); ctx.fillRect(a+27,b+45,60,14);
-  }
-  ctx.restore();
 }
