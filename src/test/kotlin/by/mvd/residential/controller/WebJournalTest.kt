@@ -1,6 +1,8 @@
 package by.mvd.residential.controller
 
 import by.mvd.residential.model.entity.PremisesStatus
+import by.mvd.residential.config.JournalVisitDateBackfill
+import org.springframework.jdbc.core.JdbcTemplate
 import by.mvd.residential.model.entity.SectorLog
 import by.mvd.residential.model.entity.User
 import by.mvd.residential.repository.SectorLogRepository
@@ -30,6 +32,8 @@ class WebJournalTest {
     @Autowired lateinit var users: UserRepository
     @Autowired lateinit var logs: SectorLogRepository
     @Autowired lateinit var passwords: PasswordHasher
+    @Autowired lateinit var jdbc: JdbcTemplate
+    @Autowired lateinit var backfill: JournalVisitDateBackfill
     lateinit var alice: User
     lateinit var bob: User
 
@@ -94,6 +98,67 @@ class WebJournalTest {
         assertTrue(active.isInvalid)
         mvc.post("/web/records/search") { header("X-Journal-Request","1"); contentType = APPLICATION_JSON; content = "{}" }
             .andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `поиск разбирает обозначения дома и квартиры и сравнивает номера целиком`() {
+        fun add(number: String, flat: String, who: User = alice) = logs.save(
+            SectorLog(ownerId = who.id, city = "Тестоград", street = "ул. Садовая",
+                house = number, apartment = flat, fullName = "Петров Пётр")
+        )
+        val expected = add("д. 12", "кв. 4")
+        add("12А", "4"); add("120", "4"); add("12", "40"); add("12/1", "4"); add("12", "4", bob)
+        val active = login(alice)
+        for (term in listOf("Садовая 12 кв. 4", "ул. Садовая, д. 12, кв. 4", "Тестоград, САДОВАЯ дом 12 квартира 4")) {
+            search(active, """{"query":"$term"}""").andExpect {
+                status { isOk() }
+                jsonPath("$.total") { value(1) }
+                jsonPath("$.records[0].id") { value(expected.id.toString()) }
+            }
+        }
+        search(active, """{"query":"12"}""").andExpect { jsonPath("$.total") { value(2) } }
+        search(active, """{"query":"Садовая 12а"}""").andExpect { jsonPath("$.total") { value(1) } }
+        search(active, """{"query":"12/1"}""").andExpect { jsonPath("$.total") { value(1) } }
+        search(active, """{"query":"Петров Пё"}""").andExpect { jsonPath("$.total") { value(5) } }
+    }
+
+    @Test
+    fun `период включителен а порядок обходов не зависит от момента отправки`() {
+        fun visit(date: String) = logs.save(SectorLog(ownerId = alice.id, date = date))
+        val newest = visit("01.01.2026")
+        val middle = visit("31.12.2025")
+        val oldest = visit("2025-02-28")
+        val invalid = visit("31.02.2025")
+        val active = login(alice)
+        search(active, "{}").andExpect {
+            jsonPath("$.records[0].id") { value(newest.id.toString()) }
+            jsonPath("$.records[3].id") { value(invalid.id.toString()) }
+        }
+        search(active, """{"order":"OLDEST"}""").andExpect {
+            jsonPath("$.records[0].id") { value(oldest.id.toString()) }
+            jsonPath("$.records[3].id") { value(invalid.id.toString()) }
+        }
+        search(active, """{"from":"2025-12-31","through":"2026-01-01","order":"OLDEST"}""").andExpect {
+            jsonPath("$.total") { value(2) }
+            jsonPath("$.records[0].id") { value(middle.id.toString()) }
+        }
+        search(active, """{"from":"2026-01-01","through":"2026-01-01"}""").andExpect { jsonPath("$.total") { value(1) } }
+        search(active, """{"from":"2026-01-02","through":"2026-01-01"}""").andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `обновление сохраняет исходные даты старых карточек и переносит допустимые даты`() {
+        val valid = logs.saveAndFlush(SectorLog(ownerId = alice.id, date = " 9.2.2024 "))
+        val leap = logs.saveAndFlush(SectorLog(ownerId = alice.id, date = "29.02.2024"))
+        logs.saveAndFlush(SectorLog(ownerId = alice.id, date = "29.02.2025"))
+        jdbc.update("update sector_logs set visit_date = null where owner_id = ?", alice.id)
+        repeat(2) { backfill.run() }
+        search(login(alice), """{"from":"2024-02-09","through":"2024-02-29"}""").andExpect {
+            jsonPath("$.total") { value(2) }
+            jsonPath("$.records[0].id") { value(leap.id.toString()) }
+            jsonPath("$.records[1].id") { value(valid.id.toString()) }
+            jsonPath("$.records[1].date") { value(" 9.2.2024 ") }
+        }
     }
 
     @Test

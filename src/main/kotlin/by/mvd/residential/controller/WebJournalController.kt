@@ -5,6 +5,8 @@ import by.mvd.residential.model.entity.PremisesStatus
 import by.mvd.residential.model.entity.SectorLog
 import by.mvd.residential.model.entity.User
 import by.mvd.residential.repository.SectorLogRepository
+import by.mvd.residential.repository.VisitOrder
+import by.mvd.residential.repository.journalEntries
 import by.mvd.residential.repository.UserRepository
 import by.mvd.residential.security.EmployeeCredentials
 import jakarta.servlet.http.HttpServletRequest
@@ -16,9 +18,11 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.*
 import org.springframework.web.server.ResponseStatusException
+import java.time.LocalDate
 
 private const val WEB_OWNER = "journal.owner"
 data class JournalSearch(@field:Size(max = 160) val query: String = "", val status: PremisesStatus? = null,
+                         val from: LocalDate? = null, val through: LocalDate? = null, val order: VisitOrder = VisitOrder.NEWEST,
                          @field:Min(0) @field:Max(80_000_000) val page: Int = 0)
 data class JournalEmployee(val fullName: String, val department: String)
 data class JournalRow(val id: String, val fullName: String, val address: String, val date: String, val status: PremisesStatus)
@@ -53,8 +57,12 @@ class WebJournalController(private val credentials: EmployeeCredentials, private
 
     @PostMapping("/records/search", consumes = ["application/json"])
     fun search(@Valid @RequestBody input: JournalSearch, request: HttpServletRequest): JournalPage {
-        val result = logs.searchJournal(employee(request).id, input.query.trim(), input.status == null,
-            input.status ?: PremisesStatus.RESIDENTIAL, PageRequest.of(input.page, 25))
+        val owner = employee(request).id
+        if (input.from != null && input.through != null && input.from > input.through) {
+            throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Дата начала позже даты окончания")
+        }
+        val filter = journalEntries(owner, input.query, input.status, input.from, input.through, input.order)
+        val result = logs.findAll(filter, PageRequest.of(input.page, 25))
         return JournalPage(result.content.map { it.row() }, result.totalElements, result.totalPages)
     }
 

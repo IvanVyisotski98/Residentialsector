@@ -2,6 +2,8 @@ package by.mvd.residential.model.entity
 
 import jakarta.persistence.*
 import com.fasterxml.jackson.annotation.JsonIgnore
+import by.mvd.residential.model.parseVisitDate
+import java.time.LocalDate
 import java.util.UUID
 
 enum class PremisesStatus { RESIDENTIAL, VACANT, ABANDONED }
@@ -45,4 +47,15 @@ data class SectorLog(
     @Enumerated(EnumType.STRING)
     val sex: CitizenSex? = null,
     val apartment: String? = null
-)
+) {
+    @get:JsonIgnore
+    @Column(name = "visit_date")
+    var visitDate: LocalDate? = null
+        protected set
+
+    @PrePersist
+    @PreUpdate
+    private fun updateVisitDate() {
+        visitDate = parseVisitDate(date)
+    }
+}

@@ -35,12 +35,18 @@
   </section>
   <section id="journal" hidden aria-labelledby="journal-title">
     <div class="journal-heading"><div><h1 id="journal-title" tabindex="-1">Журнал участка</h1><p id="department"></p></div>
-      <button id="refresh" class="secondary" type="button">↻ &nbsp;Обновить</button>
+      <div class="refresh-tools"><span id="freshness" hidden>Данные получены <time id="received-at"></time></span><button id="refresh" class="secondary" type="button">↻ &nbsp;Обновить</button></div>
     </div>
     <div class="ledger">
       <form id="filters" role="search">
-        <div class="search-field"><label for="query">Поиск по журналу</label><input id="query" type="search" maxlength="160" placeholder="ФИО, улица или дом" autocomplete="off"></div>
+        <div class="search-field"><label for="query">ФИО или адрес</label><input id="query" type="search" maxlength="160" placeholder="Например, Садовая 12 кв. 4" autocomplete="off"></div>
         <div class="filter-field"><label for="status">Статус помещения</label><select id="status"><option value="">Все помещения</option><option value="RESIDENTIAL">Жилые</option><option value="VACANT">Пустующие</option><option value="ABANDONED">Заброшенные</option></select></div>
+        <div><label for="period">Период обхода</label><select id="period"><option value="all">Всё время</option><option value="today">Сегодня</option><option value="week">За 7 дней</option><option value="custom">Свой период</option></select></div>
+        <div><label for="order">По дате обхода</label><select id="order"><option value="NEWEST">Сначала новые</option><option value="OLDEST">Сначала ранние</option></select></div>
+        <div id="date-range" hidden>
+          <div><label for="date-from">С даты</label><input id="date-from" type="date" disabled required></div>
+          <div><label for="date-through">По дату включительно</label><input id="date-through" type="date" disabled required></div>
+        </div>
         <button class="primary" type="submit">Найти</button>
       </form>
       <div class="list-heading"><h2>Записи</h2><span id="count" aria-live="polite"></span></div>
