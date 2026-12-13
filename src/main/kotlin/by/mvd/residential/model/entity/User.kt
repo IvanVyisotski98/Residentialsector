@@ -1,5 +1,6 @@
 package by.mvd.residential.model.entity
 
+import org.hibernate.annotations.ColumnDefault
 import jakarta.persistence.*
 
 @Entity
@@ -37,7 +38,8 @@ data class User(
 
     // Роль и территория не входят в редактируемый профиль.
     @Enumerated(EnumType.STRING)
-    @Column(name = "access_role", nullable = false, columnDefinition = "varchar(32) default 'OFFICER'", updatable = false)
+    @ColumnDefault("'OFFICER'")
+    @Column(name = "access_role", length = 32, nullable = false, updatable = false)
     val accessRole: AccessRole = AccessRole.OFFICER,
 
     @Column(name = "access_region", length = 120, updatable = false)
@@ -47,8 +49,10 @@ data class User(
     @Column(name = "access_unit", length = 160, updatable = false)
     val accessUnit: String? = null,
 
-    @Column(name = "access_blocked", nullable = false, columnDefinition = "boolean default false", updatable = false)
+    @ColumnDefault("false")
+    @Column(name = "access_blocked", nullable = false, updatable = false)
     val blocked: Boolean = false,
-    @Column(name = "access_version", nullable = false, columnDefinition = "bigint default 0", updatable = false)
+    @ColumnDefault("0")
+    @Column(name = "access_version", nullable = false, updatable = false)
     val accessVersion: Long = 0
 )

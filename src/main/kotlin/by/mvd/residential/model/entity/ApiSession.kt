@@ -1,5 +1,6 @@
 package by.mvd.residential.model.entity
 
+import org.hibernate.annotations.ColumnDefault
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
@@ -16,6 +17,7 @@ class ApiSession(
     val userId: Long,
     @Column(name = "expires_at", nullable = false)
     val expiresAt: Instant,
-    @Column(name = "access_version", nullable = false, columnDefinition = "bigint default 0")
+    @ColumnDefault("0")
+    @Column(name = "access_version", nullable = false)
     val accessVersion: Long = 0
 )
