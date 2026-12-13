@@ -2,6 +2,9 @@ package by.mvd.residential.repository
 
 import by.mvd.residential.model.entity.PremisesStatus
 import by.mvd.residential.model.entity.SectorLog
+import by.mvd.residential.model.entity.AccessRole
+import by.mvd.residential.model.entity.User
+import by.mvd.residential.model.entity.validAccess
 import jakarta.persistence.criteria.CriteriaBuilder
 import jakarta.persistence.criteria.Expression
 import jakarta.persistence.criteria.Predicate
@@ -53,9 +56,30 @@ private fun addressOrName(root: Root<SectorLog>, cb: CriteriaBuilder, input: Str
     return if (parts.isEmpty()) name else cb.or(name, cb.and(*parts.toTypedArray()))
 }
 
-fun journalEntries(owner: Long, text: String, status: PremisesStatus?, from: LocalDate?, through: LocalDate?,
-                   order: VisitOrder): Specification<SectorLog> = Specification { root, query, cb ->
-    val filters = mutableListOf(cb.equal(root.get<Long>("ownerId"), owner))
+// Предикат применяется до сортировки, подсчёта и пагинации, а также при открытии по ID.
+fun visibleTo(viewer: User): Specification<SectorLog> = Specification { root, query, cb ->
+    when {
+        !viewer.validAccess() || viewer.accessRole == AccessRole.ADMIN -> cb.disjunction()
+        viewer.accessRole == AccessRole.OFFICER -> cb.equal(root.get<Long>("ownerId"), viewer.id)
+        else -> {
+            val owners = query.subquery(Long::class.javaObjectType)
+            val author = owners.from(User::class.java)
+            val restrictions = mutableListOf(cb.equal(author.get<AccessRole>("accessRole"), AccessRole.OFFICER))
+            if (viewer.accessRole != AccessRole.MINISTRY) {
+                restrictions += cb.equal(author.get<String>("accessRegion"), viewer.accessRegion)
+            }
+            if (viewer.accessRole == AccessRole.DISTRICT_HEAD) {
+                restrictions += cb.equal(author.get<String>("accessDistrict"), viewer.accessDistrict)
+            }
+            owners.select(author.get<Long>("id")).where(cb.and(*restrictions.toTypedArray()))
+            root.get<Long>("ownerId").`in`(owners)
+        }
+    }
+}
+
+fun journalEntries(viewer: User, text: String, status: PremisesStatus?, from: LocalDate?, through: LocalDate?,
+                   order: VisitOrder): Specification<SectorLog> = visibleTo(viewer).and { root, query, cb ->
+    val filters = mutableListOf<Predicate>()
     val date = root.get<LocalDate>("visitDate")
     if (text.isNotBlank()) filters += addressOrName(root, cb, text.trim())
     if (status != null) filters += cb.equal(cb.coalesce(root.get("premisesStatus"), PremisesStatus.RESIDENTIAL), status)

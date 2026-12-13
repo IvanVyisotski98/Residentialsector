@@ -17,7 +17,7 @@
 </svg>
 <header class="masthead">
   <div class="brand"><img width="38" height="38" src="/journal/mark.svg" alt="">Жилой сектор</div>
-  <div id="account" class="account" hidden><span class="avatar" aria-hidden="true"><svg><use href="#person"/></svg></span><span id="employee"></span><button id="logout" class="quiet" type="button">Выйти</button></div>
+  <div id="account" class="account" hidden><span class="avatar" aria-hidden="true"><svg><use href="#person"/></svg></span><div><span id="employee"></span><small id="role-label"></small></div><button id="logout" class="quiet" type="button">Выйти</button></div>
   <span class="header-caption" id="header-caption">Служебный журнал</span>
 </header>
 <main>
@@ -37,6 +37,29 @@
         <button id="enter" type="submit" class="primary">Войти в журнал <svg aria-hidden="true"><use href="#arrow"/></svg></button>
       </form>
     </div>
+  </section>
+  <section id="staff" aria-labelledby="staff-title" hidden>
+    <div class="journal-heading">
+      <img class="district" src="/journal/district.svg" alt="">
+      <div><h1 id="staff-title" tabindex="-1">Сотрудники</h1><p>Управление доступом</p></div>
+      <button id="new-account" type="button" class="secondary">Добавить сотрудника</button>
+    </div>
+    <form id="account-form" method="post" autocomplete="off" hidden>
+      <h2>Новая учётная запись</h2>
+      <div><label for="staff-name">ФИО сотрудника</label><input id="staff-name" maxlength="255" required></div>
+      <div><label for="staff-login">Логин сотрудника</label><input id="staff-login" maxlength="64" required pattern="[a-zA-Z0-9._\-]{3,64}" title="От 3 до 64 латинских букв, цифр, точек, дефисов или подчёркиваний"></div>
+      <div><label for="staff-role">Права доступа</label><select id="staff-role"><option value="OFFICER">Участковый</option><option value="DISTRICT_HEAD">Начальник района</option><option value="REGION">Сотрудник области</option><option value="MINISTRY">Сотрудник МВД</option></select></div>
+      <div><label for="staff-unit">Подразделение</label><input id="staff-unit" required maxlength="160"></div>
+      <div><label for="staff-region">Область</label><input id="staff-region" required maxlength="120"></div>
+      <div><label for="staff-district">Район</label><input id="staff-district" required maxlength="120"></div>
+      <div><label for="staff-password">Индивидуальный пароль от 16 символов</label><input type="password" id="staff-password" autocomplete="new-password" minlength="16" maxlength="128" required></div>
+      <p id="staff-hint"></p>
+      <div class="staff-actions"><button type="submit" class="primary">Создать</button><button type="button" class="quiet" id="cancel-account">Отмена</button></div>
+    </form>
+    <div class="list-heading"><h2>Учётные записи</h2><span id="staff-count"></span></div>
+    <p id="staff-message" role="status"></p>
+    <div id="staff-list"></div>
+    <div id="staff-pager" class="page-controls" hidden><button type="button" class="secondary" id="staff-prev">← Назад</button><span id="staff-page"></span><button type="button" class="secondary" id="staff-next">Далее →</button></div>
   </section>
   <section id="journal" hidden aria-labelledby="journal-title">
     <div class="journal-heading">

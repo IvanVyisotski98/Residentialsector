@@ -33,5 +33,22 @@ data class User(
     val department: String? = null,
 
     @Column(name = "total_assigned")
-    val totalAssigned: Int? = null
+    val totalAssigned: Int? = null,
+
+    // Роль и территория не входят в редактируемый профиль.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "access_role", nullable = false, columnDefinition = "varchar(32) default 'OFFICER'", updatable = false)
+    val accessRole: AccessRole = AccessRole.OFFICER,
+
+    @Column(name = "access_region", length = 120, updatable = false)
+    val accessRegion: String? = null,
+    @Column(name = "access_district", length = 120, updatable = false)
+    val accessDistrict: String? = null,
+    @Column(name = "access_unit", length = 160, updatable = false)
+    val accessUnit: String? = null,
+
+    @Column(name = "access_blocked", nullable = false, columnDefinition = "boolean default false", updatable = false)
+    val blocked: Boolean = false,
+    @Column(name = "access_version", nullable = false, columnDefinition = "bigint default 0", updatable = false)
+    val accessVersion: Long = 0
 )

@@ -15,5 +15,7 @@ class ApiSession(
     @Column(nullable = false)
     val userId: Long,
     @Column(name = "expires_at", nullable = false)
-    val expiresAt: Instant
+    val expiresAt: Instant,
+    @Column(name = "access_version", nullable = false, columnDefinition = "bigint default 0")
+    val accessVersion: Long = 0
 )

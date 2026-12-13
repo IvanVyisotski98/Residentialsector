@@ -4,6 +4,7 @@ const $ = id => document.getElementById(id);
 const labels = { RESIDENTIAL: "Жилое", VACANT: "Пустующее", ABANDONED: "Заброшенное" };
 const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("journal-session") : null;
 const defaultFilters = {query:"", status:null, order:"NEWEST", from:null, through:null};
+let staffPage = 0, staffTurn = 0;
 let generation = 0, page = 0, pages = 0, filters = defaultFilters;
 let listRequest = 0, cardRequest = 0, idleTimer;
 let requests = new AbortController();
@@ -11,6 +12,14 @@ const logoutFlag = "journal-logout-pending";
 
 function reset() {
   generation++;
+  staffTurn++;
+  staffPage = 0;
+  $("staff").hidden = $("account-form").hidden = $("staff-pager").hidden = true;
+  $("account-form").reset();
+  $("new-account").disabled = false;
+  $("staff-list").replaceChildren();
+  $("staff-message").textContent = $("staff-count").textContent = $("role-label").textContent = "";
+  $("journal-title").textContent = "Журнал участка";
   listRequest++;
   cardRequest++;
   requests.abort();
@@ -68,9 +77,24 @@ function report(error, target, fallback) {
 }
 function showEmployee(person) {
   $("startup").hidden = $("signin").hidden = $("header-caption").hidden = true;
-  $("account").hidden = $("journal").hidden = false;
+  $("account").hidden = false;
+  $("role-label").textContent = person.roleLabel || "";
+  const admin = person.role === "ADMIN";
+  $("staff").hidden = !admin;
+  $("journal").hidden = admin;
   $("employee").textContent = person.fullName;
-  $("department").textContent = person.department;
+  if (admin) {
+    $("staff-title").focus({preventScroll:true});
+    armIdle();
+    void staffList(0);
+    return;
+  }
+  if (person.role && person.role !== "OFFICER") {
+    $("journal-title").textContent = "Журнал подразделений";
+    $("department").textContent = person.scope + " · Только просмотр";
+  } else {
+    $("department").textContent = person.department;
+  }
   $("journal-title").focus({preventScroll:true});
   armIdle();
   void loadPage(0);
@@ -198,7 +222,7 @@ async function loadPage(number) {
     $("count").textContent = "Всего: " + result.total;
     $("table").hidden = !result.records.length;
     $("list-message").hidden = Boolean(result.records.length);
-    $("list-message").textContent = filters.query || filters.status || filters.from || filters.through ? "По этим условиям записей нет. Измените поиск, период или статус помещения." : "В вашем журнале пока нет записей. Здесь появятся карточки, отправленные с телефона.";
+    $("list-message").textContent = filters.query || filters.status || filters.from || filters.through ? "По этим условиям записей нет. Измените поиск, период или статус помещения." : "Нет доступных записей. Здесь появятся карточки, отправленные с телефона.";
     $("page-label").textContent = (page + 1) + " из " + pages;
     $("prev").disabled = page === 0;
     $("next").disabled = page + 1 >= pages;
@@ -290,3 +314,105 @@ async function openRecord(id) {
     report(error, "detail-message", error.status === 404 ? "Карточка больше недоступна." : "Не удалось загрузить карточку. Закройте её и попробуйте снова.");
   }
 }
+
+function staffFields() {
+  const role = $("staff-role").value;
+  for (const [field, active] of [
+    ["staff-region", role !== "MINISTRY"],
+    ["staff-district", role === "DISTRICT_HEAD" || role === "OFFICER"]
+  ]) {
+    $(field).disabled = !active;
+    $(field).parentElement.hidden = !active;
+  }
+  $("staff-hint").textContent = {
+    OFFICER:"Создание и удаление собственных записей. Область и район определяют, кто видит эти карточки.",
+    DISTRICT_HEAD:"Просмотр всех карточек указанного района в выбранной области.",
+    REGION:"Просмотр всех карточек указанной области.",
+    MINISTRY:"Просмотр карточек участковых во всех подразделениях страны."
+  }[role];
+}
+function closeAccountForm() {
+  $("account-form").reset();
+  $("account-form").hidden = true;
+  $("new-account").disabled = false;
+}
+$("new-account").addEventListener("click", () => {
+  $("staff-message").textContent = "";
+  $("account-form").hidden = false;
+  $("new-account").disabled = true;
+  staffFields();
+  $("staff-name").focus();
+});
+$("cancel-account").addEventListener("click", closeAccountForm);
+$("staff-role").addEventListener("change", staffFields);
+$("account-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const version = generation;
+  const assignment = {login:$("staff-login").value.trim(),fullName:$("staff-name").value.trim(),
+    role:$("staff-role").value,unit:$("staff-unit").value.trim(),
+    region:$("staff-region").disabled ? null : $("staff-region").value.trim(),
+    district:$("staff-district").disabled ? null : $("staff-district").value.trim()};
+  const button = $("account-form").querySelector("button[type=submit]");
+  if (button.disabled || !confirm("Создать учётную запись " + assignment.login + "?\n" + $("staff-hint").textContent +
+    "\n" + [assignment.unit,assignment.region,assignment.district].filter(Boolean).join(" · "))) return;
+  button.disabled = true;
+  const password = $("staff-password").value;
+  $("staff-password").value = "";
+  try {
+    await api("accounts", "POST", {assignment,password});
+    if (version !== generation) return;
+    closeAccountForm();
+    await staffList(0,"Учётная запись создана.");
+  } catch (error) {
+    if (version === generation) report(error, "staff-message", error.status === 409 ?
+      "Такой логин уже занят." : "Не удалось создать запись. Проверьте поля и подключение.");
+  } finally { button.disabled = false; }
+});
+function staffRow(user) {
+  const row = element("div",undefined,"staff-row");
+  const name = element("div");
+  name.append(element("strong",user.fullName),element("span",user.login));
+  const unit = element("div",user.unit || "Подразделение не задано");
+  unit.append(element("span",[user.region,user.district].filter(Boolean).join(" · ")));
+  const role = element("div",user.roleLabel);
+  role.append(element("span",user.blocked ? "Заблокирован" : "Активен", user.blocked ? "blocked" : ""));
+  row.append(name,role,unit);
+  if (user.role !== "ADMIN") {
+    const action = element("button",user.blocked ? "Разблокировать" : "Заблокировать","quiet");
+    action.type = "button";
+    action.addEventListener("click",async () => {
+      if (!confirm(action.textContent + " доступ для " + user.login + "?")) return;
+      const version = generation;
+      action.disabled = true;
+      try {
+        await api("accounts/" + encodeURIComponent(user.id) + "/block","PUT",{blocked:!user.blocked});
+        if (version === generation) await staffList(staffPage, "Доступ изменён.");
+      } catch (error) {
+        if (version === generation) report(error, "staff-message","Не удалось изменить доступ.");
+      } finally { action.disabled = false; }
+    });
+    row.append(action);
+  }
+  return row;
+}
+async function staffList(number, message = "") {
+  const turn = ++staffTurn;
+  $("staff-message").textContent = "Загружаем сотрудников…";
+  try {
+    const result = await api("accounts?page=" + number);
+    if (turn !== staffTurn) return;
+    armIdle();
+    staffPage = number;
+    $("staff-message").textContent = message;
+    $("staff-count").textContent = "Всего: " + result.total;
+    $("staff-list").replaceChildren(...result.accounts.map(staffRow));
+    $("staff-page").textContent = (number + 1) + " из " + result.pages;
+    $("staff-pager").hidden = result.pages <= 1;
+    $("staff-prev").disabled = number === 0;
+    $("staff-next").disabled = number + 1 >= result.pages;
+  } catch (error) {
+    if (turn === staffTurn) report(error,"staff-message","Не удалось загрузить список сотрудников.");
+  }
+}
+$("staff-prev").addEventListener("click",()=>void staffList(staffPage - 1));
+$("staff-next").addEventListener("click",()=>void staffList(staffPage + 1));
