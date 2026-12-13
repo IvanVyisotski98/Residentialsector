@@ -3,24 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#183c36">
+  <meta name="theme-color" content="#174565">
   <title>Жилой сектор · Журнал участка</title>
   <link rel="icon" href="/journal/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/journal/journal.css">
   <script src="/journal/journal.js" defer></script>
 </head>
 <body>
+<svg class="sr" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20v-2c0-5.3 16-5.3 16 0v2Z"/></symbol>
+  <symbol id="house" viewBox="0 0 24 24"><path d="M2 12 12 3 22 12H19V21H14V14H10V21H5V12Z"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
 <header class="masthead">
-  <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Жилой сектор</div>
-  <div id="account" class="account" hidden><span id="employee"></span><button id="logout" class="quiet" type="button">Выйти</button></div>
-  <span class="header-caption" id="header-caption">Журнал участка</span>
+  <div class="brand"><img width="38" height="38" src="/journal/mark.svg" alt="">Жилой сектор</div>
+  <div id="account" class="account" hidden><span class="avatar" aria-hidden="true"><svg><use href="#person"/></svg></span><span id="employee"></span><button id="logout" class="quiet" type="button">Выйти</button></div>
+  <span class="header-caption" id="header-caption">Служебный журнал</span>
 </header>
 <main>
   <p id="startup" class="startup" role="status">Открываем журнал…</p>
   <section id="signin" class="signin" aria-labelledby="signin-title" hidden>
     <div class="cover">
-      <canvas id="plan" aria-hidden="true" width="740" height="420"></canvas>
-      <div class="cover-copy"><div class="cover-rule"></div><h2>Журнал <br>участка</h2><p>Карточки жителей и жилых помещений вашего участка.</p></div>
+      <div class="cover-copy"><h2>Журнал участка</h2><p>Карточки жителей и помещений вашего участка</p></div>
+      <img class="district" src="/journal/district.svg" alt="">
     </div>
     <div class="login-panel">
       <form id="login-form" method="post">
@@ -29,13 +34,15 @@
         <label for="login">Логин</label><input id="login" name="username" autocomplete="username" required maxlength="255" spellcheck="false" autocapitalize="none">
         <label for="password">Пароль</label><div class="password-field"><input id="password" type="password" name="password" autocomplete="current-password" required><button type="button" class="reveal" id="reveal" aria-label="Показать пароль" aria-pressed="false">Показать</button></div>
         <p class="feedback" id="login-message" role="status"></p>
-        <button id="enter" type="submit" class="primary">Войти в журнал <span aria-hidden="true">→</span></button>
+        <button id="enter" type="submit" class="primary">Войти в журнал <svg aria-hidden="true"><use href="#arrow"/></svg></button>
       </form>
     </div>
   </section>
   <section id="journal" hidden aria-labelledby="journal-title">
-    <div class="journal-heading"><div><h1 id="journal-title" tabindex="-1">Журнал участка</h1><p id="department"></p></div>
-      <div class="refresh-tools"><span id="freshness" hidden>Данные получены <time id="received-at"></time></span><button id="refresh" class="secondary" type="button">↻ &nbsp;Обновить</button></div>
+    <div class="journal-heading">
+      <img class="district" src="/journal/district.svg" alt="">
+      <div><h1 id="journal-title" tabindex="-1">Журнал участка</h1><p id="department"></p></div>
+      <div class="refresh-tools"><span id="freshness" hidden>Данные получены <time id="received-at"></time></span><button id="refresh" class="secondary" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 6v6h-6m6-1a8 8 0 1 0-2 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Обновить</button></div>
     </div>
     <div class="ledger">
       <form id="filters" role="search">
@@ -60,8 +67,8 @@
   </section>
 </main>
 <dialog id="detail" aria-labelledby="detail-title">
-  <div class="dialog-top"><span>Карточка записи</span><button type="button" id="close" class="quiet" aria-label="Закрыть карточку">Закрыть ×</button></div>
-  <div class="dialog-body"><h2 id="detail-title">Загрузка…</h2><p id="detail-message" role="status"></p><div id="detail-fields"></div></div>
+  <div class="dialog-top"><span id="detail-caption">Карточка записи</span><button type="button" id="close" class="quiet" aria-label="Закрыть карточку">Закрыть ×</button></div>
+  <div class="dialog-body"><div class="identity"><div id="detail-avatar"></div><div><h2 id="detail-title">Загрузка…</h2><p id="detail-message" role="status"></p></div></div><div id="detail-fields"></div></div>
 </dialog>
 <noscript>Для работы журнала включите JavaScript в браузере.</noscript>
 </body></html>
