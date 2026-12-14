@@ -13,7 +13,7 @@ import org.springframework.web.server.ResponseStatusException
 @RestController
 @RequestMapping("/web/accounts/{owner}/records")
 class RecordAdminController(private val users: UserRepository, private val logs: SectorLogRepository,
-                            private val removals: RemovalRepository) {
+                            private val removals: RemovalRepository, private val audit: ActivityLog) {
 
     private fun admin(request: HttpServletRequest): User {
         val viewer = users.webEmployee(request)
@@ -46,12 +46,13 @@ class RecordAdminController(private val users: UserRepository, private val logs:
         remove(admin(request), owner, id, citizenOnly = true)
 
     private fun remove(admin: User, owner: Long, id: Long, citizenOnly: Boolean) {
-        if (users.lockById(owner)?.accessRole != AccessRole.OFFICER) missing()
+        val officer = users.lockById(owner)?.takeIf { it.accessRole == AccessRole.OFFICER } ?: missing()
         val record = logs.findByIdAndOwnerId(id, owner) ?: missing()
         if (citizenOnly) {
             logs.save(record.copy(fullName = "", birthDate = "", phone = "", workPlace = "", sex = null,
                 hasWeapon = false, residentsInfo = "", notes = ""))
         } else if (logs.deleteOwned(id, owner) != 1) missing()
+        audit.write(admin, if (citizenOnly) Operation.CLEAR else Operation.REMOVE, target = officer, recordId = id)
         removals.save(RecordRemoval(recordId = id, ownerId = owner, adminId = admin.id,
             requestId = if (citizenOnly) null else record.clientRequestId, citizenOnly = citizenOnly))
     }

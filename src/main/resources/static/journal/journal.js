@@ -19,6 +19,10 @@ function reset() {
   generation++;
   closeManagement();
   resetOverview();
+  resetAdmin();
+  exportAllowed = exporting = false;
+  exportCount = 0;
+  updateExport();
   staffTurn++;
   staffPage = 0;
   $("staff").hidden = $("account-form").hidden = $("staff-pager").hidden = true;
@@ -63,7 +67,7 @@ function signIn(message = "") {
   $("login-message").textContent = message;
   $("login").focus({preventScroll:true});
 }
-async function api(path, method = "GET", data) {
+async function api(path, method = "GET", data, binary = false) {
   const response = await fetch("/web/" + path, {
     method, credentials: "same-origin", mode: "same-origin", cache: "no-store", redirect: "error",
     signal: requests.signal,
@@ -71,7 +75,7 @@ async function api(path, method = "GET", data) {
     body: data === undefined ? undefined : JSON.stringify(data)
   });
   if (!response.ok) throw Object.assign(new Error(), { status: response.status });
-  return response.status === 204 ? null : response.json();
+  return response.status === 204 ? null : binary ? response.blob() : response.json();
 }
 function armIdle() {
   clearTimeout(idleTimer);
@@ -87,11 +91,13 @@ function showEmployee(person) {
   $("account").hidden = false;
   $("role-label").textContent = person.roleLabel || "";
   viewerRole = person.role;
+  exportAllowed = person.canExport === true;
   const admin = person.role === "ADMIN";
   $("staff").hidden = !admin;
   $("journal").hidden = admin;
   $("employee").textContent = person.fullName;
   if (admin) {
+    void loadSummary();
     $("staff-welcome").textContent = "Добро пожаловать, " + person.fullName + "! · " + person.position;
     const version = generation;
     void loadTerritories().then(()=>{ if (generation === version) void staffList(0); });
@@ -209,7 +215,72 @@ function listRow(record) {
   tr.append(type, element("td", record.date || "—"), last);
   return tr;
 }
+let exportAllowed = false, exportCount = 0, exporting = false;
+function updateExport() {
+  const visible = exportAllowed && selectedCategory === "RESIDENTS";
+  $("excel").hidden = !visible;
+  $("excel").disabled = exporting || !exportCount;
+  $("excel-part-label").hidden = !visible || exportCount <= 10000;
+  const selector = $("excel-part");
+  selector.disabled = exporting;
+  if (!visible || !exportCount) selector.replaceChildren();
+  if (visible && exportCount > 10000 && !selector.options.length) {
+    for (let start = 0; start < exportCount; start += 10000)
+      selector.add(new Option(formatCount(start + 1) + " – " + formatCount(Math.min(start + 10000,exportCount)),String(start/10000)));
+  }
+  $("excel-message").textContent = !visible ? "" : exporting ? "Формируем файл…" :
+    exportCount > 10000 ? "Выберите часть списка. Каждый файл содержит полные сведения максимум о 10 000 граждан." :
+    exportCount ? "В Excel войдут полные данные граждан со всех страниц по применённым фильтрам." : "";
+}
+$("filters").addEventListener("input", () => {
+  if (!$("excel").hidden) {
+    exportCount = 0;
+    updateExport();
+    $("excel-message").textContent = "Нажмите «Найти», чтобы применить фильтры перед выгрузкой.";
+  }
+});
+$("excel").addEventListener("click", async () => {
+  if (!exportAllowed || exporting || filters.category !== "RESIDENTS" || !exportCount) return;
+  const part = exportCount > 10000 ? Number($("excel-part").value) : null;
+  const range = part == null ? "со всех страниц" : "за выбранную часть списка " + $("excel-part").selectedOptions[0].textContent;
+  if (!confirm("Скачать полные сведения о гражданах " + range + "? Сейчас найдено " + formatCount(exportCount) +
+    ".\nФайл содержит персональные данные. Сохраните его в защищённом месте. Действие будет записано в журнал.")) return;
+  const version = generation, turn = listRequest;
+  exporting = true;
+  updateExport();
+  let message;
+  try {
+    const path = "records/excel?expected=" + exportCount + (part == null ? "" : "&part=" + part);
+    const file = await api(path,"POST", filters, true);
+    if (version !== generation) return;
+    if (!file) { message = "Граждан по этим условиям больше нет. Обновите список."; return; }
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(file);
+    link.href = url;
+    link.download = "Граждане-" + minskDay() + (part == null ? "" : "-часть-" + (part + 1)) + ".xlsx";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    armIdle();
+    message = "Файл сформирован. Проверьте загрузки браузера.";
+  } catch (error) {
+    if (version !== generation || error.name === "AbortError") return;
+    if (error.status === 401) { signIn("Права или сеанс изменились. Войдите снова."); return; }
+    message = error.status === 403 ? "У вас нет разрешения на выгрузку." : [409,413].includes(error.status) ?
+      "Список изменился. Обновите результаты и повторите выгрузку." : "Не удалось сформировать Excel. Повторите попытку.";
+  } finally {
+    if (version === generation) {
+      exporting = false;
+      updateExport();
+      if (turn === listRequest && message) $("excel-message").textContent = message;
+    }
+  }
+});
+
 async function loadPage(number) {
+  exportCount = 0;
+  updateExport();
   const turn = ++listRequest;
   $("rows").replaceChildren();
   $("table").hidden = $("pager").hidden = true;
@@ -222,6 +293,7 @@ async function loadPage(number) {
     armIdle();
     if (number > 0 && number >= result.pages) { await loadPage(Math.max(0,result.pages - 1)); return; }
     pages = result.pages; page = number;
+    if (filters.category === "RESIDENTS") { exportCount = result.total; updateExport(); }
     const received = new Date();
     $("received-at").dateTime = received.toISOString();
     $("received-at").textContent = received.toLocaleString("ru-RU", {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"});
@@ -323,6 +395,144 @@ async function openRecord(id) {
   }
 }
 
+let editing = null, eventPage = 0, eventTurn = 0, summaryTurn = 0;
+const clock = new Intl.DateTimeFormat("ru-RU", {timeZone:"Europe/Minsk", dateStyle:"short", timeStyle:"medium"});
+const minskDay = () => new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Minsk"}).format(new Date());
+for (const opt of $("staff-role").options) $("role-filter").append(opt.cloneNode(true));
+
+function resetAdmin() {
+  eventTurn++; summaryTurn++;
+  editing = null;
+  $("staff-filter").reset();
+  $("activity-filter").reset();
+  $("events").replaceChildren();
+  $("event-operation").replaceChildren(new Option("Все действия",""));
+  for (const id of ["event-message","event-count","event-page","admin-message","staff-page"]) $(id).textContent = "";
+  for (const id of ["account-total","blocked-total","entry-total","export-total"]) $(id).textContent = "—";
+  $("event-pager").hidden = true;
+  switchPanel(false);
+}
+function switchPanel(activity) {
+  $("accounts-panel").hidden = activity;
+  $("activity-panel").hidden = !activity;
+  $("show-staff").setAttribute("aria-pressed", String(!activity));
+  $("show-activity").setAttribute("aria-pressed", String(activity));
+  if (activity && !$("account-form").hidden) closeAccountForm();
+}
+async function loadSummary() {
+  const turn = ++summaryTurn;
+  try {
+    const s = await api("accounts/activity");
+    if (turn !== summaryTurn) return;
+    $("admin-message").textContent = "";
+    $("account-total").textContent = formatCount(s.accounts);
+    $("blocked-total").textContent = formatCount(s.blocked);
+    $("entry-total").textContent = formatCount(s.entries);
+    $("export-total").textContent = formatCount(s.exports);
+    const select = $("event-operation"), selected = select.value;
+    select.replaceChildren(new Option("Все действия",""), ...Object.entries(s.operations).map(([key,label])=>new Option(label,key)));
+    select.value = selected;
+  } catch (error) { if (turn === summaryTurn) report(error,"admin-message","Сводка недоступна. Нажмите «Обновить»."); }
+}
+function activityItem(item) {
+  const row = element("div",undefined,"event-row");
+  const who = element("div");
+  who.append(element("strong",item.actor),element("small",item.channel));
+  const what = element("div");
+  const info = [item.target && "Сотрудник · " + item.target, item.recordId && "Запись № " + item.recordId, item.description];
+  what.append(element("strong",item.label),element("small",info.filter(Boolean).join(" · ")));
+  row.append(element("time",clock.format(new Date(item.time))), who, what,
+    element("span",item.amount == null ? "" : formatCount(item.amount) + (item.label === "Изменена численность" ? " чел." : " строк")));
+  return row;
+}
+async function loadEvents(number) {
+  const turn = ++eventTurn;
+  const input = {login:$("event-login").value.trim(), operation:$("event-operation").value || null,
+    from:$("event-from").value || null,through:$("event-through").value || null,page:number};
+  $("event-message").textContent = "Загружаем события…";
+  $("events").replaceChildren();
+  $("event-count").textContent = "";
+  $("event-pager").hidden = true;
+  if (input.from && input.through && input.from > input.through) {
+    $("event-message").textContent = "Укажите даты в правильном порядке.";
+    return;
+  }
+  try {
+    const result = await api("accounts/activity/search","POST",input);
+    if (turn !== eventTurn) return;
+    armIdle();
+    eventPage = number;
+    $("events").replaceChildren(...result.rows.map(activityItem));
+    $("event-message").textContent = result.total ? "" : "За этот период подходящих действий нет.";
+    $("event-count").textContent = formatCount(result.total);
+    $("event-page").textContent = (number + 1) + " из " + result.pages;
+    $("event-pager").hidden = result.pages <= 1;
+    $("event-prev").disabled = number === 0;
+    $("event-next").disabled = number + 1 >= result.pages;
+  } catch (error) { if (turn === eventTurn) report(error,"event-message","Не удалось загрузить журнал действий."); }
+}
+function activities(login="",operation="") {
+  switchPanel(true);
+  void loadSummary();
+  $("event-login").value = login;
+  $("event-operation").value = operation;
+  $("event-from").value = $("event-through").value = operation ? minskDay() : "";
+  void loadEvents(0);
+  $("activity-panel").scrollIntoView({block:"nearest"});
+}
+$("all-staff").onclick = () => { switchPanel(false); $("staff-filter").reset(); };
+$("blocked-staff").onclick = () => {
+  switchPanel(false);
+  $("staff-search").value = $("role-filter").value = "";
+  $("block-filter").value = "true";
+  void staffList(0);
+};
+$("today-entry").onclick = () => activities("","ENTRY");
+$("today-export").onclick = () => activities("","EXPORT");
+$("show-staff").onclick = () => { switchPanel(false); void staffList(0); };
+$("show-activity").onclick = () => activities();
+$("admin-refresh").onclick = () => {
+  void loadSummary();
+  if ($("activity-panel").hidden) void staffList(staffPage); else void loadEvents(eventPage);
+};
+$("activity-filter").onsubmit = e => { e.preventDefault(); void loadEvents(0); };
+$("event-prev").onclick = () => void loadEvents(eventPage - 1);
+$("event-next").onclick = () => void loadEvents(eventPage + 1);
+$("staff-filter").onsubmit = e => { e.preventDefault(); void staffList(0); };
+for (const id of ["role-filter","block-filter"]) $(id).onchange = () => void staffList(0);
+for (const id of ["staff-filter","activity-filter"]) $(id).addEventListener("reset", () => {
+  const version = generation;
+  queueMicrotask(() => {
+    if (version === generation && viewerRole === "ADMIN") {
+      if (id === "staff-filter") void staffList(0); else void loadEvents(0);
+    }
+  });
+});
+
+function openEditor(user) {
+  switchPanel(false);
+  editing = user;
+  $("account-form").reset();
+  $("staff-message").textContent = "";
+  $("editor-title").textContent = user ? "Права сотрудника" : "Новая учётная запись";
+  $("account-form").hidden = false;
+  $("new-account").disabled = true;
+  $("staff-name").readOnly = $("staff-login").readOnly = Boolean(user);
+  $("staff-password").disabled = $("staff-password").parentElement.hidden = Boolean(user);
+  $("account-form").querySelector("button[type=submit]").textContent = user ? "Сохранить права" : "Создать";
+  if (user) {
+    for (const [field,key] of Object.entries({name:"fullName",login:"login",role:"role",unit:"unit",region:"region",district:"district"}))
+      $("staff-" + field).value = user[key] || "";
+    $("staff-entry").checked = user.entryEnabled;
+    $("staff-export").checked = user.exportEnabled;
+  }
+  suggestDistricts();
+  staffFields();
+  if (user?.council) $("staff-council").value = user.council;
+  $("account-form").scrollIntoView({block:"start"});
+  $(user ? "staff-role" : "staff-name").focus({preventScroll:true});
+}
+
 function staffFields() {
   const role = $("staff-role").value;
   for (const [field, active] of [
@@ -333,6 +543,8 @@ function staffFields() {
     $(field).parentElement.hidden = !active;
   }
   suggestCouncils();
+  $("entry-control").hidden = role !== "OFFICER";
+  $("export-control").hidden = role === "OFFICER";
   $("staff-hint").textContent = {
     OFFICER:"Создание и просмотр собственных записей. Изменение численности своего участка. Область и район определяют, кто видит эти карточки.",
     DISTRICT_HEAD:"Просмотр всех карточек указанного района в выбранной области.",
@@ -341,20 +553,19 @@ function staffFields() {
   }[role];
 }
 function closeAccountForm() {
+  editing = null;
   $("account-form").reset();
   suggestDistricts();
   $("account-form").hidden = true;
   $("new-account").disabled = false;
 }
-$("new-account").addEventListener("click", () => {
-  $("staff-message").textContent = "";
-  $("account-form").hidden = false;
-  $("new-account").disabled = true;
-  staffFields();
-  $("staff-name").focus();
-});
+$("new-account").addEventListener("click", () => openEditor(null));
 $("cancel-account").addEventListener("click", closeAccountForm);
-$("staff-role").addEventListener("change", staffFields);
+$("staff-role").addEventListener("change", () => {
+  $("staff-export").checked = false;
+  $("staff-entry").checked = true;
+  staffFields();
+});
 $("account-form").addEventListener("submit", async event => {
   event.preventDefault();
   const version = generation;
@@ -364,19 +575,31 @@ $("account-form").addEventListener("submit", async event => {
     district:$("staff-district").disabled ? null : $("staff-district").value.trim(),
     council:$("staff-council").disabled ? null : $("staff-council").value || null};
   const button = $("account-form").querySelector("button[type=submit]");
-  if (button.disabled || !confirm("Создать учётную запись " + assignment.login + "?\n" + $("staff-hint").textContent +
-    "\n" + [assignment.unit,assignment.region,assignment.district,assignment.council].filter(Boolean).join(" · "))) return;
+  const target = editing;
+  const entryEnabled = assignment.role === "OFFICER" && $("staff-entry").checked;
+  const exportEnabled = assignment.role !== "OFFICER" && $("staff-export").checked;
+  const rights = assignment.role === "OFFICER" ? (entryEnabled ? "Ввод разрешён" : "Ввод запрещён") :
+    (exportEnabled ? "Разрешена выгрузка полных карточек в Excel" : "Экспорт запрещён");
+  const prompt = target ? "Изменить права " + target.login + "? Сеансы сотрудника завершатся." : "Создать учётную запись " + assignment.login + "?";
+  if (button.disabled || !confirm(prompt + "\n" + $("staff-hint").textContent + "\n" + rights + "\n" +
+    [assignment.unit,assignment.region,assignment.district,assignment.council].filter(Boolean).join(" · ") +
+    (target?.role === "OFFICER" ? "\nИзменение территории повлияет на доступ ко всем записям участка." : ""))) return;
   button.disabled = true;
   const password = $("staff-password").value;
   $("staff-password").value = "";
   try {
-    await api("accounts", "POST", {assignment,password});
+    const fields = {assignment,entryEnabled,exportEnabled};
+    if (target) await api("accounts/" + target.id + "/access","PUT",{...fields,version:target.version});
+    else await api("accounts", "POST", {...fields,password});
     if (version !== generation) return;
     closeAccountForm();
-    await staffList(0,"Учётная запись создана.");
+    void loadSummary();
+    await staffList(target ? staffPage : 0, target ? "Права сохранены. Сотруднику нужно войти заново." : "Учётная запись создана.");
   } catch (error) {
     if (version === generation) report(error, "staff-message", error.status === 409 ?
-      "Такой логин уже занят." : "Не удалось создать запись. Проверьте поля и подключение.");
+      (target ? "Права уже изменены. Обновите список." : "Такой логин уже занят.") : error.status === 422 ?
+      "У участкового есть записи. Перед сменой роли нужно решить вопрос передачи участка." :
+      "Не удалось сохранить данные. Проверьте поля и подключение.");
   } finally { button.disabled = false; }
 });
 function staffRow(user) {
@@ -394,7 +617,17 @@ function staffRow(user) {
   }
   const role = element("div",user.roleLabel);
   role.append(element("span",user.blocked ? "Заблокирован" : "Активен", user.blocked ? "blocked" : ""));
-  row.append(name,role,unit);
+  if (user.role !== "ADMIN") {
+    const permission = user.role === "OFFICER" ? (user.entryEnabled ? "Ввод разрешён" : "Ввод запрещён") :
+      (user.exportEnabled ? "Excel разрешён" : "Excel запрещён");
+    role.append(element("span",permission,"access-note"));
+  }
+  const tools = element("div",undefined,"staff-tools");
+  const history = element("button","Действия","quiet");
+  history.type = "button";
+  history.onclick = () => activities(user.login);
+  row.append(name,role,unit,tools);
+  tools.append(history);
   if (user.role !== "ADMIN") {
     const action = element("button",user.blocked ? "Разблокировать" : "Заблокировать","quiet");
     action.type = "button";
@@ -404,12 +637,16 @@ function staffRow(user) {
       action.disabled = true;
       try {
         await api("accounts/" + encodeURIComponent(user.id) + "/block","PUT",{blocked:!user.blocked});
-        if (version === generation) await staffList(staffPage, "Доступ изменён.");
+        if (version === generation) { void loadSummary(); await staffList(staffPage, "Доступ изменён."); }
       } catch (error) {
         if (version === generation) report(error, "staff-message","Не удалось изменить доступ.");
       } finally { action.disabled = false; }
     });
-    row.append(action);
+    const edit = element("button","Права","secondary");
+    edit.type = "button";
+    edit.onclick = () => openEditor(user);
+    tools.prepend(edit);
+    tools.append(action);
   }
   return row;
 }
@@ -417,11 +654,14 @@ async function staffList(number, message = "") {
   const turn = ++staffTurn;
   $("staff-message").textContent = "Загружаем сотрудников…";
   try {
-    const result = await api("accounts?page=" + number);
+    const blocked = $("block-filter").value;
+    const result = await api("accounts/search","POST", {page:number, query:$("staff-search").value.trim(),
+      role:$("role-filter").value || null, blocked:blocked === "" ? null : blocked === "true"});
     if (turn !== staffTurn) return;
     armIdle();
+    if (number > 0 && number >= result.pages) return staffList(Math.max(0,result.pages - 1), message);
     staffPage = number;
-    $("staff-message").textContent = message;
+    $("staff-message").textContent = message || (result.total ? "" : "Подходящих сотрудников нет.");
     $("staff-count").textContent = "Всего: " + result.total;
     $("staff-list").replaceChildren(...result.accounts.map(staffRow));
     $("staff-page").textContent = (number + 1) + " из " + result.pages;
@@ -466,7 +706,7 @@ function setCategory(key) {
     if (active) $("category-heading").textContent = button.querySelector(".metric-label").textContent;
   }
   const categories = {
-    NOT_ABANDONED:["RESIDENTIAL","VACANT"],
+    RESIDENTS:["RESIDENTIAL"], NOT_ABANDONED:["RESIDENTIAL","VACANT"],
     REGISTERED:["RESIDENTIAL"], RESIDENTIAL:["RESIDENTIAL"], ABANDONED:["ABANDONED"]
   };
   const allowed = categories[key];
@@ -482,7 +722,7 @@ function setCategory(key) {
 
 function categoryHint() {
   $("category-help").textContent = {
-    REGISTERED:"Жилые помещения на учёте",
+    RESIDENTS:"Последняя карточка каждого жителя", REGISTERED:"Жилые помещения на учёте",
     NOT_ABANDONED:overview ? "В том числе пустующих " + formatCount(overview.vacant) : "Жилые и пустующие",
     OWNERS:"По отметке о владении оружием в карточке",
     RESIDENTIAL:"По последней записи на каждый адрес",

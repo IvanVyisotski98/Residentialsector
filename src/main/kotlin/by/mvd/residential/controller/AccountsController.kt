@@ -1,6 +1,9 @@
 package by.mvd.residential.controller
 
 import by.mvd.residential.model.Territories
+import by.mvd.residential.model.entity.Operation
+import by.mvd.residential.repository.SectorLogRepository
+import org.springframework.data.jpa.domain.Specification
 import by.mvd.residential.model.entity.AccessRole
 import by.mvd.residential.model.entity.User
 import by.mvd.residential.repository.UserRepository
@@ -42,86 +45,138 @@ data class Assignment(
     }
 }
 
-class AccountRequest(val assignment: Assignment, val password: String)
+class AccountRequest(val assignment: Assignment, val password: String,
+                     val entryEnabled: Boolean = true, val exportEnabled: Boolean = false)
+data class AccessChange(val assignment: Assignment, val version: Long, val entryEnabled: Boolean, val exportEnabled: Boolean)
+data class AccountSearch(val query: String = "", val role: AccessRole? = null, val page: Int = 0, val blocked: Boolean? = null)
 data class CouncilRequest(val council: String)
 data class BlockRequest(val blocked: Boolean)
 data class AccountInfo(val id: String, val login: String, val fullName: String, val role: String,
                        val roleLabel: String, val unit: String, val region: String?, val district: String?, val blocked: Boolean,
-                       val council: String?)
+                       val council: String?, val entryEnabled: Boolean, val exportEnabled: Boolean, val version: Long)
 data class AccountPage(val accounts: List<AccountInfo>, val pages: Int, val total: Long)
 private fun User.info() = AccountInfo(id.toString(), login, fullName, accessRole.name, accessRole.label,
-    accessUnit.orEmpty(), accessRegion, accessDistrict, blocked, accessCouncil)
+    accessUnit.orEmpty(), accessRegion, accessDistrict, blocked, accessCouncil, accessRole == AccessRole.OFFICER && entryEnabled,
+    accessRole.supervisor && exportEnabled, accessVersion)
 
 @RestController
 @RequestMapping("/web/accounts")
 class AccountsController(private val users: UserRepository, private val service: AccountService) {
-    private fun admin(request: HttpServletRequest): User {
-        val user = users.webEmployee(request)
-        if (user.accessRole != AccessRole.ADMIN) throw ResponseStatusException(HttpStatus.FORBIDDEN)
-        return user
-    }
-
     @GetMapping("/territories")
     fun territories(request: HttpServletRequest): Map<String, Map<String, List<String>>> {
-        admin(request)
+        users.administrator(request)
         return mapOf("regions" to Territories.regions, "councils" to Territories.councilsByDistrict)
     }
 
     @GetMapping
     fun list(@RequestParam(defaultValue = "0") page: Int, request: HttpServletRequest): AccountPage {
-        admin(request)
-        if (page !in 0..80_000_000) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
-        val result = users.findAll(PageRequest.of(page, 25, Sort.by("login")))
+        return search(AccountSearch(page = page), request)
+    }
+
+    @PostMapping("/search", consumes = ["application/json"])
+    fun search(@RequestBody input: AccountSearch, request: HttpServletRequest): AccountPage {
+        users.administrator(request)
+        if (input.page !in 0..80_000_000 || input.query.length > 255) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
+        val term = input.query.trim().lowercase()
+        val spec = Specification<User> { row, _, cb ->
+            val tests = mutableListOf<jakarta.persistence.criteria.Predicate>()
+            input.role?.let { tests += cb.equal(row.get<AccessRole>("accessRole"), it) }
+            input.blocked?.let { tests += cb.equal(row.get<Boolean>("blocked"), it) }
+            if (term.isNotEmpty()) tests += cb.or(*listOf("login", "fullName", "accessUnit", "accessRegion", "accessDistrict")
+                .map { cb.gt(cb.locate(cb.lower(row.get<String>(it)), term), 0) }.toTypedArray())
+            cb.and(*tests.toTypedArray())
+        }
+        val result = users.findAll(spec, PageRequest.of(input.page, 25, Sort.by("login")))
         return AccountPage(result.content.map { it.info() }, result.totalPages, result.totalElements)
     }
 
     @PostMapping(consumes = ["application/json"])
     @ResponseStatus(HttpStatus.CREATED)
     fun create(@RequestBody input: AccountRequest, request: HttpServletRequest): AccountInfo {
-        admin(request)
+        val admin = users.administrator(request)
         if (input.assignment.role == AccessRole.ADMIN) throw ResponseStatusException(HttpStatus.FORBIDDEN)
         if (input.password.length !in 16..128 || input.password.isBlank()) throw ResponseStatusException(HttpStatus.BAD_REQUEST)
         return try {
-            service.create(input).info()
+            service.create(admin, input).info()
         } catch (_: DataIntegrityViolationException) {
             throw ResponseStatusException(HttpStatus.CONFLICT)
         }
     }
 
+    @PutMapping("/{id}/access", consumes = ["application/json"])
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun access(@PathVariable id: Long, @RequestBody input: AccessChange, request: HttpServletRequest) {
+        service.update(users.administrator(request), id, input)
+    }
+
     @PutMapping("/{id}/council", consumes = ["application/json"])
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun council(@PathVariable id: Long, @RequestBody input: CouncilRequest, request: HttpServletRequest) {
-        admin(request)
-        service.setCouncil(id, input.council.ifEmpty { null })
+        service.setCouncil(users.administrator(request), id, input.council.ifEmpty { null })
     }
 
     @PutMapping("/{id}/block", consumes = ["application/json"])
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun block(@PathVariable id: Long, @RequestBody input: BlockRequest, request: HttpServletRequest) {
-        admin(request)
-        service.setBlocked(id, input.blocked)
+        service.setBlocked(users.administrator(request), id, input.blocked)
     }
 }
 
 @Service
-class AccountService(private val users: UserRepository, private val passwords: PasswordHasher) {
+class AccountService(private val users: UserRepository, private val passwords: PasswordHasher,
+                     private val logs: SectorLogRepository, private val audit: ActivityLog) {
+    private fun rights(role: AccessRole, entry: Boolean, export: Boolean): String =
+        listOfNotNull(role.label, if (role == AccessRole.OFFICER) if (entry) "Ввод разрешён" else "Ввод запрещён" else null,
+            if (role.supervisor) if (export) "Excel разрешён" else "Excel запрещён" else null).joinToString(" · ")
+
     @Transactional
-    fun create(input: AccountRequest): User {
+    fun create(admin: User, input: AccountRequest): User {
+        val role = input.assignment.role
+        if (role == AccessRole.ADMIN || (input.exportEnabled && !role.supervisor))
+            throw ResponseStatusException(HttpStatus.FORBIDDEN)
         if (users.findByLogin(input.assignment.login) != null) throw ResponseStatusException(HttpStatus.CONFLICT)
-        return users.saveAndFlush(input.assignment.account(passwords.encode(input.password)))
+        val created = users.saveAndFlush(input.assignment.account(passwords.encode(input.password)).copy(
+            entryEnabled = role == AccessRole.OFFICER && input.entryEnabled, exportEnabled = input.exportEnabled))
+        audit.write(admin, Operation.CREATED, target = created, description = rights(role, created.entryEnabled, created.exportEnabled))
+        return created
     }
 
     @Transactional
-    fun setCouncil(id: Long, name: String?) {
+    fun update(admin: User, id: Long, input: AccessChange) {
+        val old = users.lockById(id) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
+        val role = input.assignment.role
+        if (old.accessRole == AccessRole.ADMIN || role == AccessRole.ADMIN ||
+            (input.exportEnabled && !role.supervisor)) throw ResponseStatusException(HttpStatus.FORBIDDEN)
+        if (old.login != input.assignment.login || old.accessVersion != input.version)
+            throw ResponseStatusException(HttpStatus.CONFLICT)
+        // Менять должность автора с записями можно только после решения о передаче его журнала.
+        if (role != AccessRole.OFFICER && old.accessRole == AccessRole.OFFICER && logs.existsByOwnerId(id))
+            throw ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY)
+        val next = input.assignment.copy(fullName = old.fullName.ifBlank { old.login }).account("")
+        val entry = role == AccessRole.OFFICER && input.entryEnabled
+        users.changeAccess(id, role, next.accessRegion, next.accessDistrict, next.accessUnit!!,
+            next.accessCouncil, entry, input.exportEnabled)
+        audit.write(admin, Operation.ACCESS, target = old,
+            description = old.accessRole.label + " → " + rights(role, entry, input.exportEnabled))
+    }
+
+    @Transactional
+    fun setCouncil(admin: User, id: Long, name: String?) {
         val target = users.lockById(id) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
         val council = checkedCouncil(target.accessRole, target.accessRegion, target.accessDistrict, name)
-        if (target.accessCouncil != council) users.changeCouncil(id, council)
+        if (target.accessCouncil != council) {
+            users.changeCouncil(id, council)
+            audit.write(admin, Operation.COUNCIL, target = target)
+        }
     }
 
     @Transactional
-    fun setBlocked(id: Long, blocked: Boolean) {
+    fun setBlocked(admin: User, id: Long, blocked: Boolean) {
         val target = users.lockById(id) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
         if (target.accessRole == AccessRole.ADMIN) throw ResponseStatusException(HttpStatus.FORBIDDEN)
-        if (target.blocked != blocked) users.changeBlocked(id, blocked)
+        if (target.blocked != blocked) {
+            users.changeBlocked(id, blocked)
+            audit.write(admin, if (blocked) Operation.BLOCK else Operation.UNBLOCK, target = target)
+        }
     }
 }

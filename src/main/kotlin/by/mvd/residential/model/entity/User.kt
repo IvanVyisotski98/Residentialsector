@@ -54,6 +54,12 @@ data class User(
     @ColumnDefault("false")
     @Column(name = "access_blocked", nullable = false, updatable = false)
     val blocked: Boolean = false,
+    @ColumnDefault("true")
+    @Column(name = "entry_enabled", nullable = false, updatable = false)
+    val entryEnabled: Boolean = true,
+    @ColumnDefault("false")
+    @Column(name = "export_enabled", nullable = false, updatable = false)
+    val exportEnabled: Boolean = false,
     @ColumnDefault("0")
     @Column(name = "access_version", nullable = false, updatable = false)
     val accessVersion: Long = 0

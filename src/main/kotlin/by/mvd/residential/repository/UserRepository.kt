@@ -12,6 +12,15 @@ import org.springframework.stereotype.Repository
 
 @Repository
 interface UserRepository : JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
+    fun countByBlockedTrue(): Long
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""update User u set u.accessRole = :role, u.accessRegion = :region, u.accessDistrict = :district,
+        u.accessUnit = :unit, u.accessCouncil = :council, u.entryEnabled = :entry, u.exportEnabled = :export,
+        u.accessVersion = u.accessVersion + 1 where u.id = :id""")
+    fun changeAccess(id: Long, role: by.mvd.residential.model.entity.AccessRole, region: String?, district: String?,
+                     unit: String, council: String?, entry: Boolean, export: Boolean): Int
+
     fun findByLogin(login: String): User?
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

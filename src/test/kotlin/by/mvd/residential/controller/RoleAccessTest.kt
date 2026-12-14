@@ -300,4 +300,142 @@ class RoleAccessTest {
         assertFalse(logs.existsById(log.id))
         assertTrue(logs.existsById(entries[1].id))
     }
+
+    private fun access(admin: MockHttpSession, user: User, export: Boolean = false,
+                       entry: Boolean = false, role: AccessRole = user.accessRole): ResultActionsDsl {
+        val area = if (role == AccessRole.MINISTRY) null else "A"
+        val local = role == AccessRole.DISTRICT_HEAD || role == AccessRole.OFFICER
+        val dto = AccessChange(Assignment(user.login, user.fullName, role, "Отдел", area, if (local) "1" else null),
+            user.accessVersion, entry, export)
+        return mvc.put("/web/accounts/${user.id}/access") {
+            session = admin; header("X-Journal-Request","1"); contentType = APPLICATION_JSON
+            content = mapper.writeValueAsString(dto)
+        }
+    }
+
+    private fun excel(who: MockHttpSession, body: String = """{"category":"RESIDENTS"}""") =
+        mvc.post("/web/records/excel") {
+            session = who; header("X-Journal-Request","1"); contentType = APPLICATION_JSON
+            content = body
+        }
+
+    private fun worksheet(bytes: ByteArray): String {
+        java.util.zip.ZipInputStream(bytes.inputStream()).use { input ->
+            while (true) {
+                val part = input.nextEntry ?: break
+                if (part.name == "xl/worksheets/sheet1.xml") return input.readBytes().toString(Charsets.UTF_8)
+            }
+        }
+        error("Отсутствует лист")
+    }
+
+    @Test
+    fun onlySupervisorsWithExplicitApprovalCanExportWithinScope() {
+        val admin = login(AccessRole.ADMIN)
+        excel(admin).andExpect { status { isForbidden() } }
+        excel(login(AccessRole.OFFICER)).andExpect { status { isForbidden() } }
+        access(admin, roles.getValue(AccessRole.OFFICER), true).andExpect { status { isForbidden() } }
+        for ((role, count) in mapOf(AccessRole.DISTRICT_HEAD to 2, AccessRole.REGION to 3, AccessRole.MINISTRY to 5)) {
+            val user = roles.getValue(role)
+            val previous = login(role)
+            excel(previous).andExpect { status { isForbidden() } }
+            access(admin, user, true).andExpect { status { isNoContent() } }
+            excel(previous).andExpect { status { isUnauthorized() } }
+            val current = login(role)
+            val file = excel(current).andExpect {
+                status { isOk() }
+                header { string("Cache-Control", "no-store") }
+                header { string("Content-Disposition", "attachment; filename=\"citizens.xlsx\"") }
+            }.andReturn().response.contentAsByteArray
+            val xml = worksheet(file)
+            assertFalse(xml.contains("Sample unowned"))
+            entries.forEachIndexed { index, record -> assertEquals(index < count, xml.contains(record.fullName)) }
+            access(admin,users.findById(user.id).get()).andExpect { status { isNoContent() } }
+            excel(current).andExpect { status { isUnauthorized() } }
+            excel(login(role)).andExpect { status { isForbidden() } }
+        }
+    }
+
+    @Test
+    fun excelContainsAllMatchingPagesAndLiteralTextAndAuditsCount() {
+        val admin = login(AccessRole.ADMIN)
+        val leader = roles.getValue(AccessRole.DISTRICT_HEAD)
+        val officer = roles.getValue(AccessRole.OFFICER)
+        access(admin,leader,true).andExpect { status { isNoContent() } }
+        val head = login(AccessRole.DISTRICT_HEAD)
+        for (i in 1..32) logs.save(SectorLog(ownerId = officer.id, fullName = "Гражданин $i", house = "$i",
+            date = "10.10.2026", phone = "+01234", notes = "=1+2 & <x>", workPlace = "Тест", sex = CitizenSex.FEMALE))
+        logs.save(SectorLog(ownerId = officer.id, fullName = "Гражданин 2", house = "2", date = "10.10.2026", notes = "Повтор"))
+        logs.saveAndFlush(SectorLog(ownerId = officer.id, fullName = "Гражданин вчера", date = "01.01.2020"))
+        val result = excel(head, """{"category":"RESIDENTS","query":"Гражданин","from":"2026-10-10","through":"2026-10-10","page":1}""")
+            .andExpect { status { isOk() } }.andReturn().response
+        mvc.post("/web/records/excel?expected=1") {
+            session = head; header("X-Journal-Request","1"); contentType = APPLICATION_JSON
+            content = """{"category":"RESIDENTS"}"""
+        }.andExpect { status { isConflict() } }
+        mvc.post("/web/records/excel?part=-1") {
+            session = head; header("X-Journal-Request","1"); contentType = APPLICATION_JSON
+            content = """{"category":"RESIDENTS"}"""
+        }.andExpect { status { isBadRequest() } }
+        val xml = worksheet(result.contentAsByteArray)
+        assertTrue(xml.contains("A1:P33"))
+        assertTrue(xml.contains("Повтор"))
+        assertTrue(xml.contains("+01234") && xml.contains("=1+2 &amp; &lt;x&gt;"))
+        assertFalse(xml.contains("<f>") || xml.contains("вчера") || xml.contains("Sample"))
+        excel(head, """{"category":"RESIDENTS","query":"Неттакого"}""").andExpect { status { isNoContent() } }
+        excel(head, """{"category":"ALL"}""").andExpect { status { isBadRequest() } }
+        fun auditAs(who: MockHttpSession) = mvc.post("/web/accounts/activity/search") {
+            session = who; header("X-Journal-Request","1"); contentType = APPLICATION_JSON
+            content = """{"login":"${leader.login}","operation":"EXPORT"}"""
+        }
+        auditAs(head).andExpect { status { isForbidden() } }
+        val history = auditAs(admin).andExpect {
+            status { isOk() }; jsonPath("$.total") { value(1) }; jsonPath("$.rows[0].amount") { value(32) }
+        }.andReturn().response.contentAsString
+        assertFalse(history.contains("Гражданин") || history.contains("+01234") || history.contains("role-test"))
+    }
+
+    @Test
+    fun entryPermissionAppliesOnBothRoutesAndRetriesAreCountedOnce() {
+        val admin = login(AccessRole.ADMIN)
+        val officer = roles.getValue(AccessRole.OFFICER)
+        val api = token(AccessRole.OFFICER)
+        fun add(path: String, bearer: String, key: String) = mvc.post(path) {
+            header("Authorization",bearer); contentType = APPLICATION_JSON
+            content = """{"fullName":"Ввод","clientRequestId":"$key"}"""
+        }
+        val key = java.util.UUID.randomUUID().toString()
+        add("/api/sector-logs",api,key).andExpect { status { isOk() } }
+        add("/api/me/sector-logs",api,key).andExpect { status { isOk() } }
+        access(admin,officer,entry = false).andExpect { status { isNoContent() } }
+        add("/api/sector-logs",api,key).andExpect { status { isUnauthorized() } }
+        val renewed = "Bearer " + sessions.issue(users.findById(officer.id).get())
+        for (path in listOf("/api/sector-logs","/api/me/sector-logs"))
+            add(path,renewed,java.util.UUID.randomUUID().toString()).andExpect { status { isForbidden() } }
+        mvc.post("/web/accounts/activity/search") {
+            session = admin; header("X-Journal-Request","1"); contentType = APPLICATION_JSON
+            content = """{"login":"${officer.login}","operation":"ENTRY"}"""
+        }.andExpect { status { isOk() }; jsonPath("$.total") { value(1) } }
+        access(admin,officer,entry = true).andExpect { status { isConflict() } }
+        access(admin,users.findById(officer.id).get(), role = AccessRole.REGION)
+            .andExpect { status { isUnprocessableContent() } }
+    }
+
+    @Test
+    fun onlyAdminMayChangeRolesAndNoOneCanPromoteToAdmin() {
+        val admin = login(AccessRole.ADMIN)
+        val region = login(AccessRole.REGION)
+        val leader = roles.getValue(AccessRole.REGION)
+        access(region,leader,true).andExpect { status { isForbidden() } }
+        access(admin,leader,role = AccessRole.ADMIN).andExpect { status { isForbidden() } }
+        access(admin,roles.getValue(AccessRole.ADMIN),role = AccessRole.MINISTRY).andExpect { status { isForbidden() } }
+        access(admin,leader,role = AccessRole.DISTRICT_HEAD).andExpect { status { isNoContent() } }
+        assertEquals(AccessRole.DISTRICT_HEAD, users.findById(leader.id).get().accessRole)
+        mvc.get("/web/accounts/activity") { session = admin; header("X-Journal-Request","1") }
+            .andExpect { status { isOk() }; jsonPath("$.operations.ENTRY") { exists() } }
+        mvc.post("/web/accounts/search") {
+            session = admin; header("X-Journal-Request","1"); contentType = APPLICATION_JSON
+            content = """{"role":"DISTRICT_HEAD","query":"role-REGION"}"""
+        }.andExpect { status { isOk() }; jsonPath("$.total") { value(1) } }
+    }
 }

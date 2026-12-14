@@ -2,6 +2,8 @@ package by.mvd.residential.controller
 
 import by.mvd.residential.model.entity.SectorLog
 import by.mvd.residential.model.entity.User
+import by.mvd.residential.model.entity.Operation
+import by.mvd.residential.model.entity.AccessRole
 import by.mvd.residential.config.CURRENT_USER
 import by.mvd.residential.repository.SectorLogRepository
 import by.mvd.residential.repository.UserRepository
@@ -17,25 +19,35 @@ import org.springframework.web.bind.annotation.*
 class SectorLogController(
     private val repository: SectorLogRepository,
     private val removals: RemovalRepository,
-    private val users: UserRepository
+    private val users: UserRepository,
+    private val audit: ActivityLog
 ) {
 
     @GetMapping
-    fun getAll(@RequestAttribute(CURRENT_USER) user: User): List<SectorLog> = repository.findByOwnerId(user.id)
+    fun getAll(@RequestAttribute(CURRENT_USER) user: User): List<SectorLog> =
+        repository.findByOwnerId(user.id).also { audit.write(user, Operation.SYNC, "Android", amount = it.size) }
 
     @PostMapping
-    @Transactional
+    @Transactional(noRollbackFor = [ResponseStatusException::class])
     fun create(@RequestAttribute(CURRENT_USER) user: User, @RequestBody log: SectorLog): SectorLog {
+        val current = users.lockById(user.id) ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
+        if (current.blocked || current.accessRole != AccessRole.OFFICER || current.accessVersion != user.accessVersion)
+            throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
         val key = log.clientRequestId
         if (key != null) {
             // Параллельные повторы одного сотрудника должны увидеть первую вставку.
-            users.lockById(user.id) ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
             repository.findByOwnerIdAndClientRequestId(user.id, key)?.let { return it }
             removals.findByOwnerIdAndRequestId(user.id, key)?.let {
                 return SectorLog(id = it.recordId, clientRequestId = key)
             }
         }
-        return repository.save(log.copy(id = 0, userId = user.id, ownerId = user.id))
+        if (!current.entryEnabled) {
+            audit.write(current, Operation.ENTRY_DENIED, "Android")
+            throw ResponseStatusException(HttpStatus.FORBIDDEN)
+        }
+        val saved = repository.save(log.copy(id = 0, userId = user.id, ownerId = user.id))
+        audit.write(current, Operation.ENTRY, "Android", recordId = saved.id)
+        return saved
     }
 
     // Старые версии Android всё ещё могут присылать команды из очереди.
