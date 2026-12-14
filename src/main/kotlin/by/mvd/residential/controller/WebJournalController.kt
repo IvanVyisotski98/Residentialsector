@@ -5,6 +5,7 @@ import by.mvd.residential.model.entity.PremisesStatus
 import by.mvd.residential.model.entity.SectorLog
 import by.mvd.residential.model.entity.User
 import by.mvd.residential.model.entity.AccessRole
+import by.mvd.residential.model.entity.Operation
 import by.mvd.residential.model.entity.validAccess
 import by.mvd.residential.model.entity.scopeLabel
 import by.mvd.residential.config.CURRENT_USER
@@ -34,14 +35,14 @@ data class JournalSearch(@field:Size(max = 160) val query: String = "", val stat
                          val from: LocalDate? = null, val through: LocalDate? = null, val order: VisitOrder = VisitOrder.NEWEST,
                          @field:Min(0) @field:Max(80_000_000) val page: Int = 0,
                          val category: JournalCategory = JournalCategory.ALL)
-data class JournalEmployee(val fullName: String, val department: String, val role: String, val roleLabel: String, val scope: String, val position: String)
+data class JournalEmployee(val fullName: String, val department: String, val role: String, val roleLabel: String, val scope: String, val position: String, val canExport: Boolean)
 data class JournalRow(val id: String, val fullName: String, val address: String, val date: String, val status: PremisesStatus)
 data class JournalPage(val records: List<JournalRow>, val total: Long, val pages: Int)
 
 data class MobileOverview(val employee: JournalEmployee, val overview: Overview)
 
 private fun User.employee() = JournalEmployee(fullName.ifBlank { login }, accessUnit ?: department.orEmpty(), accessRole.name, accessRole.label, scopeLabel(),
-    position?.trim()?.takeIf { it.isNotBlank() } ?: accessRole.label)
+    position?.trim()?.takeIf { it.isNotBlank() } ?: accessRole.label, accessRole.supervisor && exportEnabled)
 internal fun SectorLog.row() = JournalRow(id.toString(), fullName,
     listOf(region, city, street, house, apartment?.takeIf { it.isNotBlank() }?.let { "кв. $it" })
         .filterNotNull().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", "),
@@ -50,7 +51,7 @@ internal fun SectorLog.row() = JournalRow(id.toString(), fullName,
 @RestController
 @RequestMapping("/web")
 class WebJournalController(private val credentials: EmployeeCredentials, private val users: UserRepository,
-                           private val journal: JournalReader) {
+                           private val journal: JournalReader, private val audit: ActivityLog) {
     @PostMapping("/session", consumes = ["application/json"])
     fun login(@RequestBody input: LoginRequest, request: HttpServletRequest): JournalEmployee {
         val employee = credentials.authenticate(input) ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
@@ -59,6 +60,7 @@ class WebJournalController(private val credentials: EmployeeCredentials, private
             setAttribute(WEB_OWNER, employee.id)
             setAttribute(WEB_VERSION, employee.accessVersion)
         }
+        audit.write(employee, Operation.LOGIN)
         return employee.employee()
     }
 
@@ -68,7 +70,10 @@ class WebJournalController(private val credentials: EmployeeCredentials, private
     @DeleteMapping("/session")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     fun logout(request: HttpServletRequest) {
-        request.getSession(false)?.invalidate()
+        val session = request.getSession(false) ?: return
+        val id = session.getAttribute(WEB_OWNER) as? Long
+        session.invalidate()
+        if (id != null) users.findById(id).ifPresent { audit.write(it, Operation.SESSION_END) }
     }
 
     @PostMapping("/records/search", consumes = ["application/json"])
@@ -102,7 +107,7 @@ class ReviewController(private val journal: JournalReader, private val coverage:
 
     @PutMapping("/population/{id}", consumes = ["application/json"])
     fun adjust(@RequestAttribute(CURRENT_USER) user: User, @PathVariable id: Long,
-               @Valid @RequestBody input: PopulationChange) = population.update(user, id, input)
+               @Valid @RequestBody input: PopulationChange) = population.update(user, id, input, "Android")
 
     @GetMapping("/overview")
     fun overview(@RequestAttribute(CURRENT_USER) user: User) =

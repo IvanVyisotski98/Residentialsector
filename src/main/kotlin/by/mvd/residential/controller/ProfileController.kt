@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.*
 @RestController
 @RequestMapping("/api/profile")
 class ProfileController(
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val audit: ActivityLog
 ) {
 
     @GetMapping
@@ -47,6 +48,8 @@ class ProfileController(
             )
         )
 
+        if (total != current.totalAssigned)
+            audit.write(user, by.mvd.residential.model.entity.Operation.POPULATION, "Android", user, amount = total)
         return ResponseEntity.ok(saved.toProfileDto())
     }
 }

@@ -364,3 +364,57 @@ details > details { margin-left:20px; padding-left:8px; border-left:2px solid va
   #management-filter { flex-wrap:wrap }
   .plan-editor { flex-wrap:wrap }
 }
+/* Панель администратора */
+.admin-overview { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px }
+.admin-overview button { display:grid; gap:4px; background:var(--surface); color:var(--ink); text-align:left; border:1px solid var(--line); padding:16px 20px; border-radius:var(--large) }
+.admin-overview button:hover { border-color:var(--primary); background:var(--low) }
+.admin-overview strong { font-size:30px; line-height:1.23; color:var(--primary); font-variant-numeric:tabular-nums }
+.admin-overview button:nth-child(3) strong,.admin-overview button:nth-child(4) strong { color:var(--accent) }
+.admin-overview span { font-size:15px; font-weight:600 }
+.admin-overview small,.audit-note,.event-row small,.event-row time { display:block; font-size:14px; color:var(--muted) }
+.admin-nav { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:24px 0 16px; border-bottom:1px solid var(--line); padding-bottom:12px }
+.admin-nav button[aria-pressed] { border:none; background:none; color:var(--muted); font-weight:600; padding:11px 16px; border-radius:var(--medium) }
+.admin-nav button[aria-pressed=true] { color:var(--on-soft); background:var(--soft) }
+#admin-refresh,#excel { margin-left:auto }
+.admin-filter { display:flex; flex-wrap:wrap; align-items:flex-end; padding:18px; border-radius:var(--large); border:1px solid var(--line); background:var(--surface); gap:12px }
+.admin-filter label { flex:1 1 152px; min-width:0; margin:0 }
+#staff-filter label:first-child { flex:2 1 245px }
+#activity-filter label:nth-child(2) { flex:1 1 226px }
+.admin-filter input,.admin-filter select { margin-top:5px; font-weight:400; font-size:15px; width:100%; min-width:0 }
+#account-form { margin-bottom:18px; scroll-margin-top:16px }
+#account-form [readonly] { background:var(--low); color:var(--muted) }
+.access-controls { grid-column:1/-1; background:var(--low); border-radius:12px; padding:14px }
+.access-controls label { display:flex; align-items:center; gap:12px; margin:0; cursor:pointer }
+.access-controls input { height:20px; width:20px; min-height:0; accent-color:var(--accent); flex-shrink:0 }
+.staff-row { grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1.3fr) minmax(170px,auto); overflow-wrap:anywhere }
+.staff-tools { display:flex; gap:8px; flex-wrap:wrap; max-width:192px; justify-content:flex-start }
+.staff-tools button { font-size:14px; min-height:36px; padding:7px 10px }
+.staff-row .access-note { font-weight:600; margin-top:4px; color:var(--accent) }
+.event-row { display:grid; grid-template-columns:155px 1fr 2fr 95px; gap:16px; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:16px; margin:9px 0; align-items:center; overflow-wrap:anywhere }
+.event-row > span { text-align:right; color:var(--accent); font-weight:650 }
+.audit-note,#event-message:not(:empty),#admin-message:not(:empty),#excel-message:not(:empty) { font-size:14px; color:var(--muted); margin:12px 0 }
+#admin-message:not(:empty) { color:var(--error) }
+@media (min-width:1121px) { .metrics { grid-template-columns:repeat(7,minmax(0,1fr)); gap:9px } .metric { padding:13px 10px } }
+@media (max-width:900px) {
+  .admin-overview { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px }
+  .admin-overview button { padding:14px }
+  .staff-row { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .staff-tools { max-width:none }
+  .event-row { grid-template-columns:1fr 1fr }
+  .event-row time { grid-column:1/-1 }
+  .event-row > span { text-align:left }
+}
+@media (max-width:600px) {
+  .admin-nav { gap:5px }
+  .admin-nav button[aria-pressed] { font-size:14px; padding:10px }
+  .staff-row,.event-row { grid-template-columns:1fr; gap:10px }
+  #admin-refresh,#excel { margin-left:0 }
+  .admin-filter label,#activity-filter label:nth-child(2) { flex-basis:100% }
+  .admin-overview button { padding:11px }
+  .admin-overview span { font-size:14px }
+  .admin-overview small { font-size:12px }
+  #new-account { margin-top:14px }
+}
+#excel-part-label { display:flex; align-items:center; gap:9px; margin:0 0 0 auto; flex-wrap:wrap }
+#excel-part { width:auto; min-width:155px }
+#excel-part-label:not([hidden]) + #excel { margin-left:0 }

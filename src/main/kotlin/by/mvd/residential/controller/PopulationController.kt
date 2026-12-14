@@ -29,7 +29,7 @@ private fun User.plan() = SectionPlan(id.toString(), fullName.ifBlank { login },
     totalAssigned ?: 0)
 
 @Service
-class PopulationService(private val users: UserRepository) {
+class PopulationService(private val users: UserRepository, private val audit: ActivityLog) {
     private fun scope(viewer: User): Specification<User> {
         if (!viewer.validAccess() || viewer.accessRole == AccessRole.ADMIN)
             throw ResponseStatusException(HttpStatus.FORBIDDEN)
@@ -49,13 +49,14 @@ class PopulationService(private val users: UserRepository) {
     }
 
     @Transactional
-    fun update(viewer: User, id: Long, input: PopulationChange): SectionPlan {
+    fun update(viewer: User, id: Long, input: PopulationChange, channel: String = "Сайт"): SectionPlan {
         val filter = scope(viewer).and { root, _, cb -> cb.equal(root.get<Long>("id"), id) }
         if (!users.exists(filter)) throw ResponseStatusException(HttpStatus.NOT_FOUND)
         val target = users.lockById(id) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND)
         val value = input.total ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST)
         if ((target.totalAssigned ?: 0) != input.expected) throw ResponseStatusException(HttpStatus.CONFLICT)
         users.changePopulation(target.id, value)
+        audit.write(viewer, by.mvd.residential.model.entity.Operation.POPULATION, channel, target, amount = value)
         return target.plan().copy(total = value)
     }
 }

@@ -13,6 +13,7 @@ import java.util.UUID
 interface SectorLogRepository : JpaRepository<SectorLog, Long>, JpaSpecificationExecutor<SectorLog> {
     fun findByIdAndOwnerId(id: Long, ownerId: Long): SectorLog?
 
+    fun existsByOwnerId(ownerId: Long): Boolean
     fun findByOwnerId(ownerId: Long): List<SectorLog>
     fun findByOwnerIdAndClientRequestId(ownerId: Long, clientRequestId: UUID): SectorLog?
     fun findByOwnerIdAndFullNameContainingIgnoreCase(ownerId: Long, name: String): List<SectorLog>
