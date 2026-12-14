@@ -170,11 +170,11 @@ class ProfileControllerTest {
         }
         for (id in listOf(other, legacy, -1L)) {
             mockMvc.delete("/api/sector-logs/$id") { header("Authorization", first) }
-                .andExpect { status { isNotFound() } }
+                .andExpect { status { isForbidden() } }
         }
         mockMvc.delete("/api/me/sector-logs/$other") { header("Authorization", second) }
-            .andExpect { status { isOk() } }
-        assertEquals(false, logs.existsById(other))
+            .andExpect { status { isForbidden() } }
+        assertEquals(true, logs.existsById(other))
         assertEquals(true, logs.existsById(own))
         assertEquals(true, logs.existsById(legacy))
     }

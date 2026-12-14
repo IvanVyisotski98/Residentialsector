@@ -209,4 +209,95 @@ class RoleAccessTest {
         assertEquals("A",after.accessRegion)
         assertEquals("1",after.accessDistrict)
     }
+
+    @Test
+    fun populationScopeAndConflicts() {
+        val scope = mapOf(AccessRole.OFFICER to 1, AccessRole.DISTRICT_HEAD to 2,
+            AccessRole.REGION to 3, AccessRole.MINISTRY to 5)
+        for ((role, count) in scope) {
+            val current = login(role)
+            mvc.post("/web/population/search") {
+                session = current; header("X-Journal-Request", "1"); contentType = APPLICATION_JSON; content = "{}"
+            }.andExpect { status { isOk() }; jsonPath("$.total") { value(count) } }
+            val auth = token(role)
+            if (role.supervisor) mvc.post("/api/me/review/population/search") {
+                header("Authorization", auth); contentType = APPLICATION_JSON; content = "{}"
+            }.andExpect { status { isOk() }; jsonPath("$.total") { value(count) } }
+            for ((index, row) in entries.withIndex()) {
+                val id = row.ownerId!!
+                val before = users.findById(id).get().totalAssigned ?: 0
+                val payload = """{"expected":$before,"total":${before+1}}"""
+                mvc.put("/web/population/$id") {
+                    session = current; header("X-Journal-Request","1"); contentType = APPLICATION_JSON; content = payload
+                }.andExpect { status { if (index < count) isOk() else isNotFound() } }
+                mvc.put("/api/me/review/population/$id") {
+                    header("Authorization", auth); contentType = APPLICATION_JSON
+                    content = """{"expected":${before+1},"total":${before+2}}"""
+                }.andExpect { status {
+                    if (!role.supervisor) isForbidden() else if (index < count) isOk() else isNotFound()
+                } }
+                val change = if (index >= count) 0 else if (role.supervisor) 2 else 1
+                assertEquals(before+change, users.findById(id).get().totalAssigned ?: 0)
+            }
+        }
+        val id = entries.first().ownerId!!
+        val current = login(AccessRole.REGION)
+        fun update(body: String, who: MockHttpSession = current) = mvc.put("/web/population/$id") {
+            session = who; header("X-Journal-Request","1"); contentType = APPLICATION_JSON; content = body
+        }
+        update("""{"expected":0,"total":22}""").andExpect { status { isConflict() } }
+        update("""{"expected":0,"total":1000001}""").andExpect { status { isBadRequest() } }
+        update("""{"expected":0}""").andExpect { status { isBadRequest() } }
+        update("""{"expected":7,"total":22}""",login(AccessRole.ADMIN)).andExpect { status { isForbidden() } }
+        mvc.put("/api/profile") {
+            header("Authorization",token(AccessRole.OFFICER)); contentType = APPLICATION_JSON
+            content = """{"previousAssigned":0,"totalAssigned":22,"position":"Участковый"}"""
+        }.andExpect { status { isOk() }; jsonPath("$.totalAssigned") { value(7) } }
+    }
+
+    @Test
+    fun onlyWebAdministratorCanRemoveRecordsOrCitizenFields() {
+        val officer = roles.getValue(AccessRole.OFFICER)
+        val uuid = java.util.UUID.randomUUID()
+        val log = logs.saveAndFlush(SectorLog(ownerId = officer.id, fullName = "Пример",
+            clientRequestId = uuid, phone = "123", notes = "Тест", birthDate = "01.01.2000", sex = CitizenSex.MALE,
+            workPlace = "Тест", residentsInfo = "Тест", street = "Улица", house = "7", hasWeapon = true))
+        val path = "/web/accounts/${officer.id}/records"
+        fun remove(who: MockHttpSession, key: Long, suffix: String = "") = mvc.delete("$path/$key$suffix") {
+            session = who; header("X-Journal-Request","1")
+        }
+        for (role in AccessRole.entries.filterNot { it == AccessRole.ADMIN }) {
+            val current = login(role)
+            remove(current,log.id).andExpect { status { isForbidden() } }
+            remove(current,log.id,"/citizen").andExpect { status { isForbidden() } }
+            mvc.post("$path/search") {
+                session = current; header("X-Journal-Request","1"); contentType = APPLICATION_JSON; content = "{}"
+            }.andExpect { status { isForbidden() } }
+        }
+        val admin = login(AccessRole.ADMIN)
+        mvc.post("$path/search") {
+            session = admin; header("X-Journal-Request","1"); contentType = APPLICATION_JSON
+            content = """{"query":"Пример"}"""
+        }.andExpect {
+            status { isOk() }; jsonPath("$.total") { value(1) }
+            jsonPath("$.records[0].phone") { doesNotExist() }
+        }
+        mvc.delete("$path/${log.id}") { session = admin }.andExpect { status { isForbidden() } }
+        remove(admin,entries[1].id).andExpect { status { isNotFound() } }
+        remove(admin,log.id,"/citizen").andExpect { status { isNoContent() } }
+        val cleared = logs.findById(log.id).get()
+        assertTrue(listOf(cleared.fullName,cleared.phone,cleared.workPlace,cleared.birthDate,
+            cleared.notes,cleared.residentsInfo).all { it.isEmpty() })
+        assertFalse(cleared.hasWeapon)
+        assertEquals(null,cleared.sex)
+        assertEquals("7",cleared.house)
+        remove(admin,log.id).andExpect { status { isNoContent() } }
+        val auth = token(AccessRole.OFFICER)
+        mvc.post("/api/me/sector-logs") {
+            header("Authorization",auth); contentType = APPLICATION_JSON
+            content = """{"clientRequestId":"$uuid","fullName":"Пример"}"""
+        }.andExpect { status { isOk() }; jsonPath("$.id") { value(log.id.toInt()) } }
+        assertFalse(logs.existsById(log.id))
+        assertTrue(logs.existsById(entries[1].id))
+    }
 }

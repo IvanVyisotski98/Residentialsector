@@ -8,6 +8,7 @@ const metrics = Array.from(document.querySelectorAll(".metric"));
 const formatCount = value => value.toLocaleString("ru-RU");
 const defaultFilters = {category:"ALL", query:"", status:null, order:"NEWEST", from:null, through:null};
 let territoryNames = {}, councilNames = {}, viewerRole = "";
+let managementOwner = null, managementTurn = 0, managementPage = 0, managementQuery = "";
 let staffPage = 0, staffTurn = 0;
 let generation = 0, page = 0, pages = 0, filters = defaultFilters;
 let listRequest = 0, cardRequest = 0, idleTimer;
@@ -16,6 +17,7 @@ const logoutFlag = "journal-logout-pending";
 
 function reset() {
   generation++;
+  closeManagement();
   resetOverview();
   staffTurn++;
   staffPage = 0;
@@ -99,7 +101,7 @@ function showEmployee(person) {
   }
   $("journal-title").textContent = "Добро пожаловать, " + person.fullName + "!";
   $("department").textContent = [person.position || person.roleLabel, person.department,
-    person.role !== "OFFICER" ? "Только просмотр" : ""].filter(Boolean).join(" · ");
+    person.role !== "OFFICER" ? "Только просмотр карточек" : ""].filter(Boolean).join(" · ");
   void loadOverview();
   $("journal-title").focus({preventScroll:true});
   armIdle();
@@ -332,7 +334,7 @@ function staffFields() {
   }
   suggestCouncils();
   $("staff-hint").textContent = {
-    OFFICER:"Создание и удаление собственных записей. Область и район определяют, кто видит эти карточки.",
+    OFFICER:"Создание и просмотр собственных записей. Изменение численности своего участка. Область и район определяют, кто видит эти карточки.",
     DISTRICT_HEAD:"Просмотр всех карточек указанного района в выбранной области.",
     REGION:"Просмотр всех карточек указанной области.",
     MINISTRY:"Просмотр карточек участковых во всех подразделениях страны."
@@ -383,7 +385,13 @@ function staffRow(user) {
   name.append(element("strong",user.fullName),element("span",user.login));
   const unit = element("div",user.unit || "Подразделение не задано");
   unit.append(element("span",[user.region,user.district].filter(Boolean).join(" · ")));
-  if (user.role === "OFFICER") councilPicker(user,unit);
+  if (user.role === "OFFICER") {
+    councilPicker(user,unit);
+    const records = element("button","Записи участка","quiet manage-records");
+    records.type = "button";
+    records.addEventListener("click",()=>openManagement(user));
+    name.append(records);
+  }
   const role = element("div",user.roleLabel);
   role.append(element("span",user.blocked ? "Заблокирован" : "Активен", user.blocked ? "blocked" : ""));
   row.append(name,role,unit);
@@ -665,3 +673,138 @@ function councilPicker(user, unit) {
   unit.append(picker);
 }
 $("staff-district").addEventListener("input",suggestCouncils);
+
+function closeManagement() {
+  managementTurn++;
+  managementOwner = null;
+  managementQuery = "";
+  $("management-list").replaceChildren();
+  $("management-title").textContent = $("management-status").textContent = $("management-query").value = "";
+  $("management-pager").hidden = true;
+  if ($("management").open) $("management").close();
+}
+
+function openManagement(owner) {
+  managementOwner = owner;
+  managementQuery = "";
+  $("management-title").textContent = owner ? "Записи · " + owner.fullName : "Численность жителей";
+  $("management-hint").textContent = owner
+    ? "Действия относятся к одной записи. Очистка сведений сохраняет помещение, его статус и дату обхода."
+    : "Укажите количество жителей на участке. Значение 0 означает, что численность не задана.";
+  $("management-query").placeholder = owner ? "ФИО гражданина или адрес" : "ФИО участкового или территория";
+  $("management").showModal();
+  $("management-query").focus();
+  void loadManagement(0);
+}
+
+function managementLabel(title, detail) {
+  const box = element("div");
+  box.append(element("strong",title),element("div",detail,"management-info"));
+  return box;
+}
+
+function populationEntry(section, turn) {
+  const row = element("div",undefined,"management-entry");
+  const form = element("form",undefined,"plan-editor");
+  const input = element("input");
+  input.type = "number";
+  input.min = "0"; input.max = "1000000"; input.required = true;
+  input.value = String(section.total);
+  input.setAttribute("aria-label","Численность · " + section.name);
+  const save = element("button","Сохранить","secondary");
+  save.type = "submit";
+  save.disabled = true;
+  input.addEventListener("input",()=>{ save.disabled = !input.validity.valid || input.valueAsNumber === section.total; });
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    if (save.disabled || turn !== managementTurn) return;
+    const total = input.valueAsNumber;
+    if (!confirm("Изменить численность участка?\n" + section.name + "\n" + section.area + "\n" + section.total + " → " + total)) return;
+    input.disabled = save.disabled = true;
+    const version = generation;
+    try {
+      await api("population/" + encodeURIComponent(section.id),"PUT",{total,expected:section.total});
+      if (version === generation) void loadOverview();
+      if (turn !== managementTurn) return;
+      section.total = total;
+      $("management-status").textContent = "Сохранено · " + section.name + " · " + formatCount(total);
+    } catch (error) {
+      if (turn !== managementTurn) return;
+      if (error.status === 409) {
+        await loadManagement(managementPage,"Численность уже изменена. Проверьте новое значение.");
+      } else {
+        save.disabled = false;
+        report(error,"management-status","Не удалось сохранить численность.");
+      }
+    } finally { input.disabled = false; }
+  });
+  form.append(input, save);
+  row.append(managementLabel(section.name,section.area || "Мой участок"),form);
+  return row;
+}
+
+function removalEntry(record, turn) {
+  const row = element("div",undefined,"management-entry");
+  const identity = record.fullName || labels[record.status] + " помещение";
+  const detail = ["№ " + record.id,record.address,record.date].filter(Boolean).join(" · ");
+  row.append(managementLabel(identity,detail));
+  const buttons = element("div",undefined,"management-actions");
+  for (const citizen of [true,false]) {
+    const button = element("button",citizen ? "Очистить сведения о гражданине" : "Удалить запись",
+      citizen ? "quiet" : "quiet danger");
+    button.type = "button";
+    button.addEventListener("click",async ()=>{
+      if (turn !== managementTurn || !managementOwner) return;
+      const warning = citizen ? "Будут удалены ФИО, контакты, данные о жителях, отметка о владельце оружия и примечания. Помещение останется."
+        : "Вся запись вместе со сведениями о гражданине будет удалена.";
+      if (!confirm(button.textContent + "?\n" + identity + "\n" + detail + "\n" + warning + "\nОтменить действие нельзя.")) return;
+      const path = "accounts/" + encodeURIComponent(managementOwner.id) + "/records/" + encodeURIComponent(record.id);
+      for (const control of buttons.children) control.disabled = true;
+      try {
+        await api(path + (citizen ? "/citizen" : ""),"DELETE");
+        if (turn === managementTurn) await loadManagement(managementPage,citizen ? "Сведения о гражданине очищены." : "Запись удалена.");
+      } catch (error) {
+        if (turn === managementTurn) report(error,"management-status","Не удалось выполнить действие. Обновите список.");
+        for (const control of buttons.children) control.disabled = false;
+      }
+    });
+    buttons.append(button);
+  }
+  row.append(buttons);
+  return row;
+}
+
+async function loadManagement(page, message) {
+  const turn = ++managementTurn;
+  const owner = managementOwner;
+  const path = owner ? "accounts/" + encodeURIComponent(owner.id) + "/records/search" : "population/search";
+  $("management-list").replaceChildren();
+  $("management-status").textContent = "Загружаем…";
+  $("management-pager").hidden = true;
+  try {
+    const result = await api(path,"POST",{query:managementQuery,page});
+    if (turn !== managementTurn) return;
+    if (page && page >= result.pages) return loadManagement(Math.max(0,result.pages - 1),message);
+    managementPage = page;
+    const rows = owner ? result.records.map(record=>removalEntry(record,turn)) : result.sections.map(section=>populationEntry(section,turn));
+    $("management-list").replaceChildren(...rows);
+    $("management-status").textContent = message || (result.total ? "Найдено " + formatCount(result.total) : "Ничего не найдено");
+    $("management-pager").hidden = result.pages <= 1;
+    $("management-page").textContent = (page + 1) + " из " + result.pages;
+    $("management-prev").disabled = page === 0;
+    $("management-next").disabled = page + 1 >= result.pages;
+  } catch (error) {
+    if (turn === managementTurn) report(error,"management-status","Не удалось загрузить список.");
+  }
+}
+
+$("manage-plans").addEventListener("click",()=>openManagement(null));
+$("management-close").addEventListener("click",closeManagement);
+$("management").addEventListener("cancel",event=>{ event.preventDefault(); closeManagement(); });
+$("management-filter").addEventListener("submit",event=>{
+  event.preventDefault();
+  managementQuery = $("management-query").value.trim();
+  void loadManagement(0);
+});
+$("management-prev").addEventListener("click",()=>void loadManagement(managementPage - 1));
+$("management-next").addEventListener("click",()=>void loadManagement(managementPage + 1));

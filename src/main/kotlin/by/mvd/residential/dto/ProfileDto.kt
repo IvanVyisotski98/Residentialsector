@@ -20,7 +20,9 @@ data class ProfileDto(
 
     @field:Min(0)
     @field:Max(1_000_000)
-    val totalAssigned: Int = 0
+    val totalAssigned: Int = 0,
+    @field:Min(0) @field:Max(1_000_000)
+    val previousAssigned: Int? = null
 )
 
 fun User.toProfileDto() = ProfileDto(

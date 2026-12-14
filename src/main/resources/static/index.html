@@ -65,7 +65,7 @@
   <section id="journal" hidden aria-labelledby="journal-title">
     <div class="welcome">
       <div><h1 id="journal-title" tabindex="-1">Журнал участка</h1><p id="department"></p></div>
-      <div class="refresh-tools"><span id="freshness" hidden>Данные получены <time id="received-at"></time></span><button id="refresh" class="secondary" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 6v6h-6m6-1a8 8 0 1 0-2 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Обновить</button></div>
+      <div class="refresh-tools"><button id="manage-plans" class="secondary" type="button">Численность жителей</button><span id="freshness" hidden>Данные получены <time id="received-at"></time></span><button id="refresh" class="secondary" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 6v6h-6m6-1a8 8 0 1 0-2 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Обновить</button></div>
     </div>
     <section class="summary" aria-label="Отработка жилого сектора">
       <button type="button" id="overview-toggle" aria-controls="territories" aria-expanded="false" disabled>
@@ -144,6 +144,23 @@
     </div>
   </section>
 </main>
+<dialog id="management" aria-labelledby="management-title">
+  <div class="dialog-top"><h2 id="management-title"></h2><button type="button" class="quiet" id="management-close">Закрыть ×</button></div>
+  <div class="dialog-body">
+    <p id="management-hint"></p>
+    <form id="management-filter" autocomplete="off">
+      <input type="search" maxlength="160" id="management-query" aria-label="Поиск по списку">
+      <button class="primary" type="submit">Найти</button>
+    </form>
+    <p role="status" id="management-status"></p>
+    <div id="management-list"></div>
+    <div class="page-controls" id="management-pager" hidden>
+      <button type="button" class="secondary" id="management-prev">← Назад</button>
+      <span id="management-page"></span>
+      <button type="button" class="secondary" id="management-next">Далее →</button>
+    </div>
+  </div>
+</dialog>
 <dialog id="detail" aria-labelledby="detail-title">
   <div class="dialog-top"><span id="detail-caption">Карточка записи</span><button type="button" id="close" class="quiet" aria-label="Закрыть карточку">Закрыть ×</button></div>
   <div class="dialog-body"><div class="identity"><div id="detail-avatar"></div><div><h2 id="detail-title">Загрузка…</h2><p id="detail-message" role="status"></p></div></div><div id="detail-fields"></div></div>

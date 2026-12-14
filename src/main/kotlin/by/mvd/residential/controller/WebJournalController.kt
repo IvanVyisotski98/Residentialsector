@@ -42,7 +42,7 @@ data class MobileOverview(val employee: JournalEmployee, val overview: Overview)
 
 private fun User.employee() = JournalEmployee(fullName.ifBlank { login }, accessUnit ?: department.orEmpty(), accessRole.name, accessRole.label, scopeLabel(),
     position?.trim()?.takeIf { it.isNotBlank() } ?: accessRole.label)
-private fun SectorLog.row() = JournalRow(id.toString(), fullName,
+internal fun SectorLog.row() = JournalRow(id.toString(), fullName,
     listOf(region, city, street, house, apartment?.takeIf { it.isNotBlank() }?.let { "кв. $it" })
         .filterNotNull().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", "),
     date, premisesStatus ?: PremisesStatus.RESIDENTIAL)
@@ -94,7 +94,16 @@ internal fun UserRepository.webEmployee(request: HttpServletRequest): User {
 // Руководителям доступен только постраничный просмотр. Синхронизация Android остаётся личной.
 @RestController
 @RequestMapping("/api/me/review")
-class ReviewController(private val journal: JournalReader, private val coverage: CoverageService) {
+class ReviewController(private val journal: JournalReader, private val coverage: CoverageService,
+                       private val population: PopulationService) {
+    @PostMapping("/population/search", consumes = ["application/json"])
+    fun population(@RequestAttribute(CURRENT_USER) user: User, @Valid @RequestBody input: StaffSearch) =
+        population.list(user, input)
+
+    @PutMapping("/population/{id}", consumes = ["application/json"])
+    fun adjust(@RequestAttribute(CURRENT_USER) user: User, @PathVariable id: Long,
+               @Valid @RequestBody input: PopulationChange) = population.update(user, id, input)
+
     @GetMapping("/overview")
     fun overview(@RequestAttribute(CURRENT_USER) user: User) =
         MobileOverview(user.employee(), coverage.forViewer(user))

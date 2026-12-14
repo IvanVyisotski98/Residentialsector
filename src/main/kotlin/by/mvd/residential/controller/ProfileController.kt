@@ -7,6 +7,7 @@ import by.mvd.residential.config.CURRENT_USER
 import by.mvd.residential.model.entity.User
 import jakarta.validation.Valid
 import org.springframework.http.ResponseEntity
+import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.*
 
 /**
@@ -25,19 +26,24 @@ class ProfileController(
         return ResponseEntity.ok(user.toProfileDto())
     }
 
+    @Transactional
     @PutMapping
     fun update(
         @RequestAttribute(CURRENT_USER) user: User,
         @Valid @RequestBody profile: ProfileDto
     ): ResponseEntity<ProfileDto> {
+        val current = checkNotNull(userRepository.lockById(user.id))
+        // Старый офлайн-профиль не должен затереть новую численность, заданную руководителем.
+        val total = if (profile.previousAssigned != null && profile.previousAssigned != (current.totalAssigned ?: 0))
+            current.totalAssigned else profile.totalAssigned
         val saved = userRepository.save(
-            user.copy(
+            current.copy(
                 // Пустое ФИО не затирает имя, заданное при создании учётной записи.
-                fullName = profile.fullName.trim().ifEmpty { user.fullName },
+                fullName = profile.fullName.trim().ifEmpty { current.fullName },
                 rank = profile.rank.trim(),
                 position = profile.position.trim(),
                 department = profile.department.trim(),
-                totalAssigned = profile.totalAssigned
+                totalAssigned = total
             )
         )
 
