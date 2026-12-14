@@ -2,6 +2,7 @@ package by.mvd.residential.repository
 
 import by.mvd.residential.model.entity.User
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Lock
 import jakarta.persistence.LockModeType
@@ -10,12 +11,16 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.stereotype.Repository
 
 @Repository
-interface UserRepository : JpaRepository<User, Long> {
+interface UserRepository : JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
     fun findByLogin(login: String): User?
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from User u where u.id = :id")
     fun lockById(id: Long): User?
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update User u set u.totalAssigned = :total where u.id = :id")
+    fun changePopulation(id: Long, total: Int): Int
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update User u set u.blocked = :blocked, u.accessVersion = u.accessVersion + 1 where u.id = :id")

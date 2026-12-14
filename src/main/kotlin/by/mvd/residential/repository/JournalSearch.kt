@@ -86,7 +86,12 @@ fun visibleTo(viewer: User): Specification<SectorLog> = Specification { root, qu
 }
 
 fun journalEntries(viewer: User, text: String, status: PremisesStatus?, from: LocalDate?, through: LocalDate?,
-                   order: VisitOrder): Specification<SectorLog> = visibleTo(viewer).and { root, query, cb ->
+                   order: VisitOrder): Specification<SectorLog> = visibleTo(viewer).and(
+    matchingEntries(text, status, from, through, order)
+)
+
+internal fun matchingEntries(text: String, status: PremisesStatus?, from: LocalDate?, through: LocalDate?,
+                             order: VisitOrder): Specification<SectorLog> = Specification { root, query, cb ->
     val filters = mutableListOf<Predicate>()
     val date = root.get<LocalDate>("visitDate")
     if (text.isNotBlank()) filters += addressOrName(root, cb, text.trim())

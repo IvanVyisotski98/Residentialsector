@@ -343,3 +343,24 @@ details > details { margin-left:20px; padding-left:8px; border-left:2px solid va
   .metric-label { font-size:13px }
   .area-tools input { width:100% }
 }
+
+#management { width:min(770px,94vw) }
+#management-title { font-size:21px }
+#management-hint,.management-info { color:var(--muted); font-size:14px; line-height:1.55 }
+#management-filter,.plan-editor,.management-actions { display:flex; gap:8px; align-items:center }
+#management-filter { margin:16px 0 }
+#management-filter input { min-width:0; flex:1 }
+#management-status { margin:12px 0; font-size:15px; color:var(--primary) }
+.management-entry { padding:16px 0; border-top:1px solid var(--line); display:flex; flex-wrap:wrap; gap:12px; align-items:center }
+.management-entry > div:first-child { flex:1 1 270px; overflow-wrap:anywhere }
+.management-actions { flex-wrap:wrap }
+.management-actions button { padding:8px 11px; font-size:14px }
+.management-actions .danger { color:var(--error) }
+.plan-editor input { width:114px; min-height:44px }
+.staff-row .manage-records { margin-top:10px; font-size:14px }
+@media (max-width:560px) {
+  #management .dialog-top { align-items:flex-start; padding:14px; gap:10px }
+  #management-title { font-size:17px }
+  #management-filter { flex-wrap:wrap }
+  .plan-editor { flex-wrap:wrap }
+}
