@@ -5,6 +5,7 @@ import by.mvd.residential.model.entity.*
 import by.mvd.residential.repository.*
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpStatus
+import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.GetMapping
@@ -45,14 +46,15 @@ private fun regionCoverage(name: String, sections: List<Section>): Coverage {
 }
 
 @RestController
-class CoverageController(
-    private val users: UserRepository, private val repository: CoverageRepository,
-    private val logs: SectorLogRepository
-) {
+class CoverageController(private val users: UserRepository, private val coverage: CoverageService) {
     @GetMapping("/web/overview")
+    fun overview(request: HttpServletRequest): Overview = coverage.forViewer(users.webEmployee(request))
+}
+
+@Service
+class CoverageService(private val repository: CoverageRepository, private val logs: SectorLogRepository) {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    fun overview(request: HttpServletRequest): Overview {
-        val viewer = users.webEmployee(request)
+    fun forViewer(viewer: User): Overview {
         if (viewer.accessRole == AccessRole.ADMIN) throw ResponseStatusException(HttpStatus.FORBIDDEN)
         val people = repository.totals(viewer, person = true)
         val homes = repository.totals(viewer, person = false)

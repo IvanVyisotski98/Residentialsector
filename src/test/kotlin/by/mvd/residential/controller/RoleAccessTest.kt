@@ -108,8 +108,22 @@ class RoleAccessTest {
 
     @Test
     fun mobileReadOnlyAndNoSyncForSupervisorsOrAdmin() {
+        mvc.get("/api/me/review/overview").andExpect { status { isUnauthorized() } }
         for (role in AccessRole.entries) {
             val auth = token(role)
+            mvc.get("/api/me/review/overview") { header("Authorization", auth) }.andExpect {
+                status { if (role.supervisor) isOk() else isForbidden() }
+                if (role.supervisor) {
+                    header { string("Cache-Control", "no-store") }
+                    jsonPath("$.employee.role") { value(role.name) }
+                    jsonPath("$.employee.position") { value(role.label) }
+                    jsonPath("$.overview.counts.ALL") { value(when(role) {
+                        AccessRole.MINISTRY -> 5
+                        AccessRole.REGION -> 3
+                        else -> 2
+                    }) }
+                }
+            }
             mvc.post("/api/me/review/search") {
                 header("Authorization", auth); contentType = APPLICATION_JSON; content = "{}"
             }.andExpect {

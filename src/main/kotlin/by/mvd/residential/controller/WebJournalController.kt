@@ -38,6 +38,8 @@ data class JournalEmployee(val fullName: String, val department: String, val rol
 data class JournalRow(val id: String, val fullName: String, val address: String, val date: String, val status: PremisesStatus)
 data class JournalPage(val records: List<JournalRow>, val total: Long, val pages: Int)
 
+data class MobileOverview(val employee: JournalEmployee, val overview: Overview)
+
 private fun User.employee() = JournalEmployee(fullName.ifBlank { login }, accessUnit ?: department.orEmpty(), accessRole.name, accessRole.label, scopeLabel(),
     position?.trim()?.takeIf { it.isNotBlank() } ?: accessRole.label)
 private fun SectorLog.row() = JournalRow(id.toString(), fullName,
@@ -92,7 +94,12 @@ internal fun UserRepository.webEmployee(request: HttpServletRequest): User {
 // Руководителям доступен только постраничный просмотр. Синхронизация Android остаётся личной.
 @RestController
 @RequestMapping("/api/me/review")
-class ReviewController(private val journal: JournalReader) {
+class ReviewController(private val journal: JournalReader, private val coverage: CoverageService) {
+    @GetMapping("/overview")
+    fun overview(@RequestAttribute(CURRENT_USER) user: User) =
+        MobileOverview(user.employee(), coverage.forViewer(user))
+
+
     @PostMapping("/search")
     fun search(@RequestAttribute(CURRENT_USER) user: User, @Valid @RequestBody input: JournalSearch) =
         journal.search(user, input)
