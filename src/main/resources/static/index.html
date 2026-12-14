@@ -41,7 +41,7 @@
   <section id="staff" aria-labelledby="staff-title" hidden>
     <div class="journal-heading">
       <img class="district" src="/journal/district.svg" alt="">
-      <div><h1 id="staff-title" tabindex="-1">Сотрудники</h1><p>Управление доступом</p></div>
+      <div><h1 id="staff-title" tabindex="-1">Сотрудники</h1><p id="staff-welcome"></p></div>
       <button id="new-account" type="button" class="secondary">Добавить сотрудника</button>
     </div>
     <form id="account-form" method="post" autocomplete="off" hidden>
@@ -50,8 +50,9 @@
       <div><label for="staff-login">Логин сотрудника</label><input id="staff-login" maxlength="64" required pattern="[a-zA-Z0-9._\-]{3,64}" title="От 3 до 64 латинских букв, цифр, точек, дефисов или подчёркиваний"></div>
       <div><label for="staff-role">Права доступа</label><select id="staff-role"><option value="OFFICER">Участковый</option><option value="DISTRICT_HEAD">Начальник района</option><option value="REGION">Сотрудник области</option><option value="MINISTRY">Сотрудник МВД</option></select></div>
       <div><label for="staff-unit">Подразделение</label><input id="staff-unit" required maxlength="160"></div>
-      <div><label for="staff-region">Область</label><input id="staff-region" required maxlength="120"></div>
-      <div><label for="staff-district">Район</label><input id="staff-district" required maxlength="120"></div>
+      <div><label for="staff-region">Область</label><input id="staff-region" required maxlength="120" list="known-regions"><datalist id="known-regions"></datalist></div>
+      <div><label for="staff-district">Район</label><input id="staff-district" required maxlength="120" list="known-districts"><datalist id="known-districts"></datalist></div>
+      <div hidden><label for="staff-council">Сельсовет участка</label><select id="staff-council" disabled></select></div>
       <div><label for="staff-password">Индивидуальный пароль от 16 символов</label><input type="password" id="staff-password" autocomplete="new-password" minlength="16" maxlength="128" required></div>
       <p id="staff-hint"></p>
       <div class="staff-actions"><button type="submit" class="primary">Создать</button><button type="button" class="quiet" id="cancel-account">Отмена</button></div>
@@ -62,12 +63,66 @@
     <div id="staff-pager" class="page-controls" hidden><button type="button" class="secondary" id="staff-prev">← Назад</button><span id="staff-page"></span><button type="button" class="secondary" id="staff-next">Далее →</button></div>
   </section>
   <section id="journal" hidden aria-labelledby="journal-title">
-    <div class="journal-heading">
-      <img class="district" src="/journal/district.svg" alt="">
+    <div class="welcome">
       <div><h1 id="journal-title" tabindex="-1">Журнал участка</h1><p id="department"></p></div>
       <div class="refresh-tools"><span id="freshness" hidden>Данные получены <time id="received-at"></time></span><button id="refresh" class="secondary" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 6v6h-6m6-1a8 8 0 1 0-2 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Обновить</button></div>
     </div>
-    <div class="ledger">
+    <section class="summary" aria-label="Отработка жилого сектора">
+      <button type="button" id="overview-toggle" aria-controls="territories" aria-expanded="false" disabled>
+        <img src="/journal/district.svg" class="district" alt="">
+        <span class="summary-caption">Отработка жилого сектора</span>
+        <span class="summary-content">
+          <strong id="percent">—</strong>
+          <span class="coverage-info">
+            <span id="scope-name"></span>
+            <span id="coverage-description">Загрузка сводки…</span>
+          </span>
+        </span>
+        <span class="summary-footer">
+          <progress id="progress" max="100" value="0" aria-label="Отработка жилого сектора"></progress>
+          <span id="expand-label" hidden></span>
+        </span>
+      </button>
+      <div id="territories" hidden>
+        <div class="area-tools">
+          <h2 id="area-heading">Территории</h2>
+          <input type="search" id="area-search" placeholder="Область, район или сельсовет" aria-label="Поиск по территории" autocomplete="off">
+        </div>
+        <div id="area-list"></div>
+        <p id="area-empty" hidden>Территорий с таким названием нет.</p>
+        <p class="area-source"><a href="/journal/councils.tsv" download>Справочник сельсоветов</a> ·
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© Участники OpenStreetMap</a> · ODbL 1.0, с уточнениями</p>
+      </div>
+    </section>
+    <p id="overview-note" role="status"></p>
+    <div class="metrics" role="group" aria-label="Категории журнала">
+      <button type="button" class="metric" data-category="ALL" aria-pressed="true" aria-controls="ledger">
+        <span class="metric-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h4"/></svg></span>
+        <strong>—</strong><span class="metric-label">Все записи</span>
+      </button>
+      <button type="button" class="metric" data-category="REGISTERED" aria-pressed="false" aria-controls="ledger">
+        <span class="metric-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3Zm0 6v5m0 3v.2"/></svg></span>
+        <strong>—</strong><span class="metric-label">Притоны</span>
+      </button>
+      <button type="button" class="metric" data-category="RESIDENTIAL" aria-pressed="false" aria-controls="ledger">
+        <span class="metric-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m2 11 10-8 10 8M5 9v12h5v-7h4v7h5V9"/></svg></span>
+        <strong>—</strong><span class="metric-label">Жилые помещения</span>
+      </button>
+      <button type="button" class="metric" data-category="ABANDONED" aria-pressed="false" aria-controls="ledger">
+        <span class="metric-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m2 11 10-8 10 8M5 9v12h14V9M13 8l-3 5h4l-3 5"/></svg></span>
+        <strong>—</strong><span class="metric-label">Заброшенные</span>
+      </button>
+      <button type="button" class="metric" data-category="NOT_ABANDONED" aria-pressed="false" aria-controls="ledger">
+        <span class="metric-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 21V4h10v17M14 9h6v12M2 21h20M8 8h2m-2 4h2m-2 4h2m7-3h.1m-.1 4h.1"/></svg></span>
+        <strong>—</strong><span class="metric-label">Незаброшенные</span>
+      </button>
+      <button type="button" class="metric" data-category="OWNERS" aria-pressed="false" aria-controls="ledger">
+        <span class="metric-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M5 20v-1a7 5 0 0 1 14 0v1M3 9V3h5m8 0h5v6"/></svg></span>
+        <strong>—</strong><span class="metric-label">Владельцы оружия</span>
+      </button>
+    </div>
+    <div class="ledger" id="ledger">
+      <div class="ledger-heading"><h2 id="category-heading">Все записи</h2><span id="count" aria-live="polite"></span><span id="category-help"></span></div>
       <form id="filters" role="search">
         <div class="search-field"><label for="query">ФИО или адрес</label><input id="query" type="search" maxlength="160" placeholder="Например, Садовая 12 кв. 4" autocomplete="off"></div>
         <div class="filter-field"><label for="status">Статус помещения</label><select id="status"><option value="">Все помещения</option><option value="RESIDENTIAL">Жилые</option><option value="VACANT">Пустующие</option><option value="ABANDONED">Заброшенные</option></select></div>
@@ -79,7 +134,7 @@
         </div>
         <button class="primary" type="submit">Найти</button>
       </form>
-      <div class="list-heading"><h2>Записи</h2><span id="count" aria-live="polite"></span></div>
+
       <div class="scroll-table"><table id="table" hidden>
         <thead><tr><th scope="col">Житель / помещение</th><th scope="col">Адрес</th><th scope="col">Статус</th><th scope="col">Дата обхода</th><th scope="col"><span class="sr">Карточка</span></th></tr></thead>
         <tbody id="rows"></tbody>

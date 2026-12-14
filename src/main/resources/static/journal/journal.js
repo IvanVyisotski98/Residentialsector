@@ -3,7 +3,11 @@
 const $ = id => document.getElementById(id);
 const labels = { RESIDENTIAL: "Жилое", VACANT: "Пустующее", ABANDONED: "Заброшенное" };
 const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("journal-session") : null;
-const defaultFilters = {query:"", status:null, order:"NEWEST", from:null, through:null};
+let overview = null, overviewTurn = 0, selectedCategory = "ALL";
+const metrics = Array.from(document.querySelectorAll(".metric"));
+const formatCount = value => value.toLocaleString("ru-RU");
+const defaultFilters = {category:"ALL", query:"", status:null, order:"NEWEST", from:null, through:null};
+let territoryNames = {}, councilNames = {}, viewerRole = "";
 let staffPage = 0, staffTurn = 0;
 let generation = 0, page = 0, pages = 0, filters = defaultFilters;
 let listRequest = 0, cardRequest = 0, idleTimer;
@@ -12,6 +16,7 @@ const logoutFlag = "journal-logout-pending";
 
 function reset() {
   generation++;
+  resetOverview();
   staffTurn++;
   staffPage = 0;
   $("staff").hidden = $("account-form").hidden = $("staff-pager").hidden = true;
@@ -79,22 +84,23 @@ function showEmployee(person) {
   $("startup").hidden = $("signin").hidden = $("header-caption").hidden = true;
   $("account").hidden = false;
   $("role-label").textContent = person.roleLabel || "";
+  viewerRole = person.role;
   const admin = person.role === "ADMIN";
   $("staff").hidden = !admin;
   $("journal").hidden = admin;
   $("employee").textContent = person.fullName;
   if (admin) {
+    $("staff-welcome").textContent = "Добро пожаловать, " + person.fullName + "! · " + person.position;
+    const version = generation;
+    void loadTerritories().then(()=>{ if (generation === version) void staffList(0); });
     $("staff-title").focus({preventScroll:true});
     armIdle();
-    void staffList(0);
     return;
   }
-  if (person.role && person.role !== "OFFICER") {
-    $("journal-title").textContent = "Журнал подразделений";
-    $("department").textContent = person.scope + " · Только просмотр";
-  } else {
-    $("department").textContent = person.department;
-  }
+  $("journal-title").textContent = "Добро пожаловать, " + person.fullName + "!";
+  $("department").textContent = [person.position || person.roleLabel, person.department,
+    person.role !== "OFFICER" ? "Только просмотр" : ""].filter(Boolean).join(" · ");
+  void loadOverview();
   $("journal-title").focus({preventScroll:true});
   armIdle();
   void loadPage(0);
@@ -219,7 +225,7 @@ async function loadPage(number) {
     $("received-at").textContent = received.toLocaleString("ru-RU", {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"});
     $("freshness").hidden = false;
     $("rows").replaceChildren(...result.records.map(listRow));
-    $("count").textContent = "Всего: " + result.total;
+    $("count").textContent = "Найдено " + formatCount(result.total);
     $("table").hidden = !result.records.length;
     $("list-message").hidden = Boolean(result.records.length);
     $("list-message").textContent = filters.query || filters.status || filters.from || filters.through ? "По этим условиям записей нет. Измените поиск, период или статус помещения." : "Нет доступных записей. Здесь появятся карточки, отправленные с телефона.";
@@ -249,7 +255,7 @@ function applyFilters(keepPage = false) {
   const today = new Date();
   const first = new Date(today);
   if (period === "week") first.setDate(first.getDate() - 6);
-  const next = {query:$("query").value.trim(), status:$("status").value || null, order:$("order").value, from:null, through:null};
+  const next = {category:selectedCategory, query:$("query").value.trim(), status:$("status").value || null, order:$("order").value, from:null, through:null};
   if (period === "today" || period === "week") {
     next.from = calendarDate(first); next.through = calendarDate(today);
   } else if (period === "custom") {
@@ -268,7 +274,7 @@ $("period").addEventListener("change", () => {
   if (custom) $("date-from").focus(); else applyFilters();
 });
 $("date-range").addEventListener("input", validateRange);
-$("refresh").addEventListener("click", () => applyFilters(true));
+$("refresh").addEventListener("click", () => { void loadOverview(); applyFilters(true); });
 $("prev").addEventListener("click", () => { if (page > 0) void loadPage(page - 1); });
 $("next").addEventListener("click", () => { if (page + 1 < pages) void loadPage(page + 1); });
 $("close").addEventListener("click", () => $("detail").close());
@@ -324,6 +330,7 @@ function staffFields() {
     $(field).disabled = !active;
     $(field).parentElement.hidden = !active;
   }
+  suggestCouncils();
   $("staff-hint").textContent = {
     OFFICER:"Создание и удаление собственных записей. Область и район определяют, кто видит эти карточки.",
     DISTRICT_HEAD:"Просмотр всех карточек указанного района в выбранной области.",
@@ -333,6 +340,7 @@ function staffFields() {
 }
 function closeAccountForm() {
   $("account-form").reset();
+  suggestDistricts();
   $("account-form").hidden = true;
   $("new-account").disabled = false;
 }
@@ -351,10 +359,11 @@ $("account-form").addEventListener("submit", async event => {
   const assignment = {login:$("staff-login").value.trim(),fullName:$("staff-name").value.trim(),
     role:$("staff-role").value,unit:$("staff-unit").value.trim(),
     region:$("staff-region").disabled ? null : $("staff-region").value.trim(),
-    district:$("staff-district").disabled ? null : $("staff-district").value.trim()};
+    district:$("staff-district").disabled ? null : $("staff-district").value.trim(),
+    council:$("staff-council").disabled ? null : $("staff-council").value || null};
   const button = $("account-form").querySelector("button[type=submit]");
   if (button.disabled || !confirm("Создать учётную запись " + assignment.login + "?\n" + $("staff-hint").textContent +
-    "\n" + [assignment.unit,assignment.region,assignment.district].filter(Boolean).join(" · "))) return;
+    "\n" + [assignment.unit,assignment.region,assignment.district,assignment.council].filter(Boolean).join(" · "))) return;
   button.disabled = true;
   const password = $("staff-password").value;
   $("staff-password").value = "";
@@ -374,6 +383,7 @@ function staffRow(user) {
   name.append(element("strong",user.fullName),element("span",user.login));
   const unit = element("div",user.unit || "Подразделение не задано");
   unit.append(element("span",[user.region,user.district].filter(Boolean).join(" · ")));
+  if (user.role === "OFFICER") councilPicker(user,unit);
   const role = element("div",user.roleLabel);
   role.append(element("span",user.blocked ? "Заблокирован" : "Активен", user.blocked ? "blocked" : ""));
   row.append(name,role,unit);
@@ -416,3 +426,242 @@ async function staffList(number, message = "") {
 }
 $("staff-prev").addEventListener("click",()=>void staffList(staffPage - 1));
 $("staff-next").addEventListener("click",()=>void staffList(staffPage + 1));
+
+function resetOverview() {
+  overviewTurn++;
+  overview = null;
+  $("staff-welcome").textContent = $("overview-note").textContent = "";
+  $("known-regions").replaceChildren();
+  $("known-districts").replaceChildren();
+  territoryNames = {};
+  councilNames = {};
+  viewerRole = "";
+  $("staff-council").replaceChildren();
+  $("percent").textContent = "—";
+  $("scope-name").textContent = "";
+  $("coverage-description").textContent = "Загрузка сводки…";
+  $("progress").value = 0;
+  $("area-search").value = "";
+  $("area-list").replaceChildren();
+  $("territories").hidden = $("expand-label").hidden = true;
+  $("overview-toggle").disabled = true;
+  $("overview-toggle").setAttribute("aria-expanded", "false");
+  metrics.forEach(button => { button.querySelector("strong").textContent = "—"; });
+  setCategory("ALL");
+}
+
+function setCategory(key) {
+  selectedCategory = key;
+  for (const button of metrics) {
+    const active = button.dataset.category === key;
+    button.setAttribute("aria-pressed", String(active));
+    if (active) $("category-heading").textContent = button.querySelector(".metric-label").textContent;
+  }
+  const categories = {
+    NOT_ABANDONED:["RESIDENTIAL","VACANT"],
+    REGISTERED:["RESIDENTIAL"], RESIDENTIAL:["RESIDENTIAL"], ABANDONED:["ABANDONED"]
+  };
+  const allowed = categories[key];
+  const status = $("status");
+  for (const option of status.options) {
+    option.disabled = option.hidden = Boolean(allowed && option.value && !allowed.includes(option.value));
+  }
+  status.value = allowed?.length === 1 ? allowed[0] : "";
+  status.disabled = allowed?.length === 1;
+  status.options[0].textContent = key === "NOT_ABANDONED" ? "Жилые и пустующие" : "Все помещения";
+  categoryHint();
+}
+
+function categoryHint() {
+  $("category-help").textContent = {
+    REGISTERED:"Жилые помещения на учёте",
+    NOT_ABANDONED:overview ? "В том числе пустующих " + formatCount(overview.vacant) : "Жилые и пустующие",
+    OWNERS:"По отметке о владении оружием в карточке",
+    RESIDENTIAL:"По последней записи на каждый адрес",
+    ABANDONED:"По последней записи на каждый адрес"
+  }[selectedCategory] || "";
+}
+
+for (const button of metrics) {
+  button.addEventListener("click", () => {
+    $("filters").reset();
+    setRangeVisibility(false);
+    setCategory(button.dataset.category);
+    applyFilters();
+    if ($("filters").getBoundingClientRect().bottom > window.innerHeight) {
+      $("ledger").scrollIntoView({block:"start"});
+    }
+  });
+}
+
+function percentage(area) {
+  return area.percent == null ? "—" : formatCount(area.percent) + "%";
+}
+
+function coverageText(area) {
+  if (!area.officers) return "Нет назначенных участковых";
+  if (!area.assigned) return "Учтено " + formatCount(area.residents) + " · Численность не указана";
+  return "Учтено " + formatCount(area.covered) + " из " + formatCount(area.assigned) + " жителей";
+}
+
+function areaRow(area, expandable) {
+  const row = element(expandable ? "summary" : "div", undefined, "area-row");
+  const name = element("span", area.name, "area-name");
+  const info = element("span", coverageText(area), "area-info");
+  if (area.assigned && area.missing) info.append(" · Без плана " + area.missing);
+  const bar = element("progress");
+  bar.max = 100;
+  bar.value = area.percent ?? 0;
+  bar.setAttribute("aria-hidden", "true");
+  row.append(name, info, bar, element("strong", percentage(area)));
+  return row;
+}
+
+function renderTerritories() {
+  if (!overview) return;
+  const term = normalizeArea($("area-search").value);
+  const opened = new Set(Array.from($("area-list").querySelectorAll("details[open]"), node=>node.dataset.name));
+
+  function branch(area, parent, filter) {
+    const key = parent + "/" + area.name;
+    const matches = !filter || normalizeArea(area.name).includes(term);
+    if (!area.children.length) return matches ? areaRow(area, false) : null;
+    const children = matches ? null : area.children.map(child=>branch(child,key,true)).filter(Boolean);
+    if (children && !children.length) return null;
+    const group = element("details");
+    group.dataset.name = key;
+    group.append(areaRow(area,true));
+    // Создаём строки сельсоветов только при раскрытии района или поиске.
+    function showChildren() {
+      if (group.childElementCount === 1) {
+        group.append(...(children || area.children.map(child=>branch(child,key,false))));
+      }
+    }
+    group.open = Boolean(term && filter) || (!term && opened.has(key));
+    if (group.open) showChildren();
+    else group.addEventListener("toggle", showChildren, {once:true});
+    return group;
+  }
+  $("area-list").replaceChildren(...overview.coverage.children.map(area=>branch(area,"",true)).filter(Boolean));
+  $("area-empty").hidden = Boolean($("area-list").childElementCount);
+}
+
+$("overview-toggle").addEventListener("click", () => {
+  const open = $("territories").hidden;
+  $("territories").hidden = !open;
+  $("overview-toggle").setAttribute("aria-expanded", String(open));
+});
+$("area-search").addEventListener("input", renderTerritories);
+
+async function loadOverview() {
+  const turn = ++overviewTurn;
+  try {
+    const result = await api("overview");
+    if (turn !== overviewTurn) return;
+    overview = result;
+    const area = result.coverage;
+    $("percent").textContent = percentage(area);
+    $("scope-name").textContent = area.name;
+    $("coverage-description").textContent = coverageText(area);
+    $("progress").value = area.percent ?? 0;
+    const hasAreas = area.children.length > 0;
+    $("overview-toggle").disabled = !hasAreas;
+    $("expand-label").hidden = !hasAreas;
+    const label = viewerRole === "MINISTRY" ? "Области и Минск" : viewerRole === "REGION" ? "Районы" : "Сельсоветы";
+    $("expand-label").textContent = $("area-heading").textContent = label;
+    if (hasAreas) renderTerritories();
+    else $("territories").hidden = true;
+    const notes = [];
+    if (area.missing && area.assigned) {
+      notes.push("Участков без указанной численности — " + area.missing +
+        ". Учтённые на них жители (" + formatCount(area.residents - area.covered) + ") не входят в процент.");
+    } else if (area.missing) {
+      notes.push("Для расчёта процента укажите численность жителей в профиле участкового на телефоне.");
+    }
+    if (area.covered > area.assigned) notes.push("Учтено больше жителей, чем указано в профилях. Проверьте численность.");
+    $("overview-note").textContent = notes.join(" ");
+    for (const button of metrics) {
+      button.querySelector("strong").textContent = formatCount(result.counts[button.dataset.category]);
+    }
+    categoryHint();
+  } catch (error) {
+    if (turn !== overviewTurn) return;
+    if (!overview) $("coverage-description").textContent = "Нет данных";
+    report(error, "overview-note", "Сводку не удалось обновить. Повторите попытку.");
+  }
+}
+
+async function loadTerritories() {
+  const version = generation;
+  try {
+    const data = await api("accounts/territories");
+    if (version !== generation) return;
+    territoryNames = data.regions;
+    councilNames = data.councils;
+    $("known-regions").replaceChildren(...Object.keys(territoryNames).map(name=>element("option",name)));
+    suggestDistricts();
+  } catch (error) {
+    if (version === generation) report(error, "staff-message","Справочник территорий недоступен. Названия можно ввести вручную.");
+  }
+}
+function suggestDistricts() {
+  suggestCouncils();
+  const names = territoryNames[$("staff-region").value.trim()];
+  $("known-districts").replaceChildren(...(Array.isArray(names) ? names : []).map(name=>element("option",name)));
+}
+$("staff-region").addEventListener("input",suggestDistricts);
+
+function normalizeArea(name) {
+  return (name || "").trim().toLowerCase().replaceAll("ё", "е");
+}
+
+function councilsFor(region, district) {
+  const area = Object.keys(territoryNames).find(r=>normalizeArea(r) === normalizeArea(region));
+  if (!area || area === "г. Минск") return [];
+  const key = name => normalizeArea(name).replace(/ район$/, "");
+  const local = territoryNames[area].find(d=>key(d) === key(district));
+  return local ? councilNames[local] || [] : [];
+}
+
+function fillCouncils(select, names, current = "") {
+  select.replaceChildren(new Option("Без привязки к сельсовету",""), ...names.map(n=>new Option(n,n)));
+  select.value = current;
+}
+
+function suggestCouncils() {
+  const select = $("staff-council");
+  const names = councilsFor($("staff-region").value, $("staff-district").value);
+  select.parentElement.hidden = select.disabled = $("staff-role").value !== "OFFICER" || !names.length;
+  fillCouncils(select,names);
+}
+
+function councilPicker(user, unit) {
+  const names = councilsFor(user.region, user.district);
+  if (!names.length) {
+    if (user.council) unit.append(element("span",user.council));
+    return;
+  }
+  const picker = element("div",undefined,"council-picker");
+  const select = element("select");
+  select.setAttribute("aria-label","Сельсовет участка · " + user.fullName);
+  fillCouncils(select,names,user.council || "");
+  const save = element("button","Сохранить сельсовет","secondary");
+  save.type = "button";
+  save.hidden = true;
+  select.addEventListener("change",()=>{ save.hidden = select.value === (user.council || ""); });
+  save.addEventListener("click",async ()=>{
+    const version = generation;
+    if (!confirm("Изменить привязку участка " + user.login + "?\n" + select.selectedOptions[0].textContent +
+        "\nВся статистика этого участкового будет пересчитана.")) return;
+    save.disabled = select.disabled = true;
+    try {
+      await api("accounts/" + encodeURIComponent(user.id) + "/council","PUT",{council:select.value});
+      if (version === generation) await staffList(staffPage, "Привязка участка сохранена.");
+    } catch (error) {
+      if (version === generation) report(error, "staff-message","Не удалось сохранить сельсовет.");
+    } finally { save.disabled = select.disabled = false; }
+  });
+  picker.append(select,save);
+  unit.append(picker);
+}
+$("staff-district").addEventListener("input",suggestCouncils);

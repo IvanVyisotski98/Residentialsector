@@ -57,6 +57,21 @@ private fun addressOrName(root: Root<SectorLog>, cb: CriteriaBuilder, input: Str
 }
 
 // Предикат применяется до сортировки, подсчёта и пагинации, а также при открытии по ID.
+internal fun assignedOfficers(viewer: User, author: Root<User>, cb: CriteriaBuilder): Predicate {
+    if (!viewer.validAccess() || viewer.accessRole == AccessRole.ADMIN) return cb.disjunction()
+    val filters = mutableListOf(cb.equal(author.get<AccessRole>("accessRole"), AccessRole.OFFICER))
+    when (viewer.accessRole) {
+        AccessRole.OFFICER -> filters += cb.equal(author.get<Long>("id"), viewer.id)
+        AccessRole.DISTRICT_HEAD, AccessRole.REGION -> {
+            filters += cb.equal(author.get<String>("accessRegion"), viewer.accessRegion)
+            if (viewer.accessRole == AccessRole.DISTRICT_HEAD)
+                filters += cb.equal(author.get<String>("accessDistrict"), viewer.accessDistrict)
+        }
+        else -> Unit
+    }
+    return cb.and(*filters.toTypedArray())
+}
+
 fun visibleTo(viewer: User): Specification<SectorLog> = Specification { root, query, cb ->
     when {
         !viewer.validAccess() || viewer.accessRole == AccessRole.ADMIN -> cb.disjunction()
@@ -64,14 +79,7 @@ fun visibleTo(viewer: User): Specification<SectorLog> = Specification { root, qu
         else -> {
             val owners = query.subquery(Long::class.javaObjectType)
             val author = owners.from(User::class.java)
-            val restrictions = mutableListOf(cb.equal(author.get<AccessRole>("accessRole"), AccessRole.OFFICER))
-            if (viewer.accessRole != AccessRole.MINISTRY) {
-                restrictions += cb.equal(author.get<String>("accessRegion"), viewer.accessRegion)
-            }
-            if (viewer.accessRole == AccessRole.DISTRICT_HEAD) {
-                restrictions += cb.equal(author.get<String>("accessDistrict"), viewer.accessDistrict)
-            }
-            owners.select(author.get<Long>("id")).where(cb.and(*restrictions.toTypedArray()))
+            owners.select(author.get<Long>("id")).where(assignedOfficers(viewer, author, cb))
             root.get<Long>("ownerId").`in`(owners)
         }
     }
