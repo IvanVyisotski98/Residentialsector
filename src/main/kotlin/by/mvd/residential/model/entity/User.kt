@@ -46,6 +46,8 @@ data class User(
     val accessRegion: String? = null,
     @Column(name = "access_district", length = 120, updatable = false)
     val accessDistrict: String? = null,
+    @Column(name = "access_council", length = 120, updatable = false)
+    val accessCouncil: String? = null,
     @Column(name = "access_unit", length = 160, updatable = false)
     val accessUnit: String? = null,
 

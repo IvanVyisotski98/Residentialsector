@@ -12,6 +12,8 @@ import by.mvd.residential.repository.visibleTo
 import org.springframework.stereotype.Service
 import by.mvd.residential.repository.SectorLogRepository
 import by.mvd.residential.repository.VisitOrder
+import by.mvd.residential.repository.JournalCategory
+import by.mvd.residential.repository.inCategory
 import by.mvd.residential.repository.journalEntries
 import by.mvd.residential.repository.UserRepository
 import by.mvd.residential.security.EmployeeCredentials
@@ -30,12 +32,14 @@ private const val WEB_OWNER = "journal.owner"
 private const val WEB_VERSION = "journal.version"
 data class JournalSearch(@field:Size(max = 160) val query: String = "", val status: PremisesStatus? = null,
                          val from: LocalDate? = null, val through: LocalDate? = null, val order: VisitOrder = VisitOrder.NEWEST,
-                         @field:Min(0) @field:Max(80_000_000) val page: Int = 0)
-data class JournalEmployee(val fullName: String, val department: String, val role: String, val roleLabel: String, val scope: String)
+                         @field:Min(0) @field:Max(80_000_000) val page: Int = 0,
+                         val category: JournalCategory = JournalCategory.ALL)
+data class JournalEmployee(val fullName: String, val department: String, val role: String, val roleLabel: String, val scope: String, val position: String)
 data class JournalRow(val id: String, val fullName: String, val address: String, val date: String, val status: PremisesStatus)
 data class JournalPage(val records: List<JournalRow>, val total: Long, val pages: Int)
 
-private fun User.employee() = JournalEmployee(fullName.ifBlank { login }, accessUnit ?: department.orEmpty(), accessRole.name, accessRole.label, scopeLabel())
+private fun User.employee() = JournalEmployee(fullName.ifBlank { login }, accessUnit ?: department.orEmpty(), accessRole.name, accessRole.label, scopeLabel(),
+    position?.trim()?.takeIf { it.isNotBlank() } ?: accessRole.label)
 private fun SectorLog.row() = JournalRow(id.toString(), fullName,
     listOf(region, city, street, house, apartment?.takeIf { it.isNotBlank() }?.let { "кв. $it" })
         .filterNotNull().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", "),
@@ -110,6 +114,7 @@ class JournalReader(private val logs: SectorLogRepository) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Дата начала позже даты окончания")
         }
         val filter = journalEntries(viewer, input.query, input.status, input.from, input.through, input.order)
+            .and(inCategory(viewer, input.category))
         val result = logs.findAll(filter, PageRequest.of(input.page, 25))
         return JournalPage(result.content.map { it.row() }, result.totalElements, result.totalPages)
     }

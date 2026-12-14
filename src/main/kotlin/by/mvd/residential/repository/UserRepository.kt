@@ -22,6 +22,10 @@ interface UserRepository : JpaRepository<User, Long> {
     fun changeBlocked(id: Long, blocked: Boolean): Int
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update User u set u.accessCouncil = :council where u.id = :id")
+    fun changeCouncil(id: Long, council: String?): Int
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""update User u set u.accessUnit = :unit, u.accessRegion = :region, u.accessDistrict = :district
         where u.id = :id and u.accessUnit is null and u.accessRegion is null and u.accessDistrict is null""")
     fun assignLegacyOfficer(id: Long, unit: String, region: String, district: String): Int
