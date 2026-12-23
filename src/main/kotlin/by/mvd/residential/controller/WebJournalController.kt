@@ -29,8 +29,8 @@ import org.springframework.web.bind.annotation.*
 import org.springframework.web.server.ResponseStatusException
 import java.time.LocalDate
 
-private const val WEB_OWNER = "journal.owner"
-private const val WEB_VERSION = "journal.version"
+internal const val WEB_OWNER = "journal.owner"
+internal const val WEB_VERSION = "journal.version"
 data class JournalSearch(@field:Size(max = 160) val query: String = "", val status: PremisesStatus? = null,
                          val from: LocalDate? = null, val through: LocalDate? = null, val order: VisitOrder = VisitOrder.NEWEST,
                          @field:Min(0) @field:Max(80_000_000) val page: Int = 0,
@@ -51,7 +51,8 @@ internal fun SectorLog.row() = JournalRow(id.toString(), fullName,
 @RestController
 @RequestMapping("/web")
 class WebJournalController(private val credentials: EmployeeCredentials, private val users: UserRepository,
-                           private val journal: JournalReader, private val audit: ActivityLog) {
+                           private val journal: JournalReader, private val audit: ActivityLog,
+                           private val devices: DeviceRegistry) {
     @PostMapping("/session", consumes = ["application/json"])
     fun login(@RequestBody input: LoginRequest, request: HttpServletRequest): JournalEmployee {
         val employee = credentials.authenticate(input) ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED)
@@ -59,6 +60,7 @@ class WebJournalController(private val credentials: EmployeeCredentials, private
         request.getSession(true).apply {
             setAttribute(WEB_OWNER, employee.id)
             setAttribute(WEB_VERSION, employee.accessVersion)
+            devices.register(this, employee.id, request.getHeader("User-Agent").orEmpty())
         }
         audit.write(employee, Operation.LOGIN)
         return employee.employee()

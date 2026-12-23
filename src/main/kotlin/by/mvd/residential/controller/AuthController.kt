@@ -27,7 +27,7 @@ class AuthController(
             return ResponseEntity.status(403).body(mapOf("error" to "Управление сотрудниками доступно на сайте"))
         }
         return if (user != null) {
-            val token = sessions.issue(user)
+            val token = sessions.issue(user, request.device)
             audit.write(user, Operation.LOGIN, "Android")
             ResponseEntity.ok(
                 LoginResponse(

@@ -34,6 +34,17 @@ class RoleAccessTest {
     @Autowired lateinit var logs: SectorLogRepository
     @Autowired lateinit var passwords: PasswordHasher
     @Autowired lateinit var sessions: CurrentUserResolver
+    @Autowired lateinit var second: by.mvd.residential.security.SecondFactor
+    @Autowired lateinit var factors: by.mvd.residential.repository.FactorRepository
+    private val secret = mutableMapOf<AccessRole, String>()
+
+    private fun enrollFixture(role: AccessRole): String {
+        val person = users.findById(roles.getValue(role).id).get()
+        val key = second.prepare(person, "role-test")
+        factors.saveAndFlush(EmployeeFactor(person.id, key.sealed, "", -1))
+        secret[role] = key.secret
+        return dev.samstevens.totp.code.DefaultCodeGenerator().generate(key.secret, java.time.Instant.now().epochSecond/30)
+    }
     @Autowired lateinit var mapper: ObjectMapper
     private lateinit var roles: Map<AccessRole, User>
     private lateinit var entries: List<SectorLog>
@@ -55,10 +66,11 @@ class RoleAccessTest {
     }
 
     private fun login(role: AccessRole): MockHttpSession {
+        val code = secret[role]?.let { dev.samstevens.totp.code.DefaultCodeGenerator().generate(it, java.time.Instant.now().epochSecond/30 + 1) } ?: ""
         val result = mvc.post("/web/session") {
             header("X-Journal-Request", "1")
             contentType = APPLICATION_JSON
-            content = """{"login":"role-${role.name}","password":"role-test"}"""
+            content = """{"login":"role-${role.name}","password":"role-test","code":"$code"}"""
         }.andExpect { status { isOk() }; jsonPath("$.role") { value(role.name) } }.andReturn()
         return result.request.getSession(false) as MockHttpSession
     }
@@ -313,14 +325,22 @@ class RoleAccessTest {
         }
     }
 
-    private fun excel(who: MockHttpSession, body: String = """{"category":"RESIDENTS"}""") =
+    private fun excel(who: MockHttpSession, body: String = """{"category":"RESIDENTS"}""", code: String = "") =
         mvc.post("/web/records/excel") {
             session = who; header("X-Journal-Request","1"); contentType = APPLICATION_JSON
-            content = body
+            content = """{"filters":$body,"filePassword":"test-workbook-password","password":"role-test","code":"$code"}"""
         }
 
     private fun worksheet(bytes: ByteArray): String {
-        java.util.zip.ZipInputStream(bytes.inputStream()).use { input ->
+        val clear = org.apache.poi.poifs.filesystem.POIFSFileSystem(bytes.inputStream()).use { fs ->
+            val info = org.apache.poi.poifs.crypt.EncryptionInfo(fs)
+            assertEquals(org.apache.poi.poifs.crypt.EncryptionMode.agile, info.encryptionMode)
+            assertEquals(256, info.header.keySize)
+            val reader = info.decryptor
+            assertTrue(reader.verifyPassword("test-workbook-password"))
+            reader.getDataStream(fs).use { it.readBytes() }
+        }
+        java.util.zip.ZipInputStream(clear.inputStream()).use { input ->
             while (true) {
                 val part = input.nextEntry ?: break
                 if (part.name == "xl/worksheets/sheet1.xml") return input.readBytes().toString(Charsets.UTF_8)
@@ -342,12 +362,15 @@ class RoleAccessTest {
             access(admin, user, true).andExpect { status { isNoContent() } }
             excel(previous).andExpect { status { isUnauthorized() } }
             val current = login(role)
-            val file = excel(current).andExpect {
+            excel(current).andExpect { status { isEqualTo(428) } }
+            val pin = enrollFixture(role)
+            val file = excel(current, code = pin).andExpect {
                 status { isOk() }
                 header { string("Cache-Control", "no-store") }
                 header { string("Content-Disposition", "attachment; filename=\"citizens.xlsx\"") }
             }.andReturn().response.contentAsByteArray
             val xml = worksheet(file)
+            excel(current, code = pin).andExpect { status { isForbidden() } }
             assertFalse(xml.contains("Sample unowned"))
             entries.forEachIndexed { index, record -> assertEquals(index < count, xml.contains(record.fullName)) }
             access(admin,users.findById(user.id).get()).andExpect { status { isNoContent() } }
@@ -367,16 +390,21 @@ class RoleAccessTest {
             date = "10.10.2026", phone = "+01234", notes = "=1+2 & <x>", workPlace = "Тест", sex = CitizenSex.FEMALE))
         logs.save(SectorLog(ownerId = officer.id, fullName = "Гражданин 2", house = "2", date = "10.10.2026", notes = "Повтор"))
         logs.saveAndFlush(SectorLog(ownerId = officer.id, fullName = "Гражданин вчера", date = "01.01.2020"))
-        val result = excel(head, """{"category":"RESIDENTS","query":"Гражданин","from":"2026-10-10","through":"2026-10-10","page":1}""")
+        val pin = enrollFixture(AccessRole.DISTRICT_HEAD)
+        val result = excel(head, """{"category":"RESIDENTS","query":"Гражданин","from":"2026-10-10","through":"2026-10-10","page":1}""", pin)
             .andExpect { status { isOk() } }.andReturn().response
         mvc.post("/web/records/excel?expected=1") {
             session = head; header("X-Journal-Request","1"); contentType = APPLICATION_JSON
-            content = """{"category":"RESIDENTS"}"""
+            content = """{"filters":{"category":"RESIDENTS"},"filePassword":"test-workbook-password"}"""
         }.andExpect { status { isConflict() } }
         mvc.post("/web/records/excel?part=-1") {
             session = head; header("X-Journal-Request","1"); contentType = APPLICATION_JSON
-            content = """{"category":"RESIDENTS"}"""
+            content = """{"filters":{"category":"RESIDENTS"},"filePassword":"test-workbook-password"}"""
         }.andExpect { status { isBadRequest() } }
+        mvc.post("/web/records/excel") {
+            session = head; header("X-Journal-Request","1"); contentType = APPLICATION_JSON
+            content = """{"filters":{"category":"RESIDENTS"}}"""
+        }.andExpect { status { isUnprocessableEntity() } }
         val xml = worksheet(result.contentAsByteArray)
         assertTrue(xml.contains("A1:P33"))
         assertTrue(xml.contains("Повтор"))

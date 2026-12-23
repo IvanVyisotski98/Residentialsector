@@ -12,7 +12,7 @@ class LoginThrottle(private val now: () -> Long = System::nanoTime) {
     private val window = TimeUnit.MINUTES.toNanos(1)
     private val attempts = LinkedHashMap<String, ArrayDeque<Long>>()
 
-    fun <T : Any> check(login: String, verify: () -> T?): T? {
+    fun <T : Any> check(login: String, onLimit: () -> Unit = {}, verify: () -> T?): T? {
         val batch = synchronized(attempts) {
             val time = now()
             // Порядок по последней принятой попытке. Удаляем устаревшие ключи.
@@ -35,6 +35,7 @@ class LoginThrottle(private val now: () -> Long = System::nanoTime) {
             queue
         }
         val result = verify()
+        if (result == null && synchronized(attempts) { attempts[login] === batch && batch.size >= 8 }) onLimit()
         if (result != null) synchronized(attempts) {
             if (attempts[login] === batch) attempts.remove(login)
         }

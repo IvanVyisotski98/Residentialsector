@@ -424,3 +424,36 @@ details > details { margin-left:20px; padding-left:8px; border-left:2px solid va
   background:var(--soft); color:var(--on-soft); border:1px solid var(--primary);
   border-radius:var(--medium); font-weight:600; box-shadow:0 3px 12px #112c4215
 }
+
+/* Безопасность сотрудника */
+#otp-entry { margin-top:14px; color:var(--primary) }
+#otp-entry summary { cursor:pointer; font-weight:600; padding-block:6px }
+#otp-entry label { display:block; margin-top:8px }
+#security { width:min(710px,94vw) }
+#security h3 { margin:16px 0 6px; font-size:19px }
+#security p, #file-dialog p { color:var(--muted); font-size:15px; margin-block:8px }
+#security #security-message, #file-error { color:var(--error) }
+#security form, #file-form { display:grid; gap:14px; margin-block:14px }
+#security label, #file-form label { display:grid; gap:5px; font-weight:600; font-size:14px }
+#security input, #file-form input { width:100%; min-width:0; font-size:16px }
+.security-nav, .security-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+.security-nav { padding-block:8px; border-bottom:1px solid var(--line); margin-bottom:10px }
+.security-nav [aria-pressed=true] { color:var(--on-soft); background:var(--soft); border-color:transparent }
+.security-row { padding:14px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; justify-content:space-between }
+.security-row div { flex:1 1 270px; display:grid; gap:5px; min-width:0 }
+.security-row small { color:var(--muted); line-height:1.55; font-size:14px }
+#notice-count { display:inline-block; padding:2px 8px; border-radius:20px; background:var(--raised); color:var(--ink) }
+#notice-count.unread { color:var(--on-vacant); background:var(--vacant) }
+#factor-qr { width:min(265px,100%); margin:auto; image-rendering:pixelated }
+#backup-codes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr)); gap:8px; margin:14px 0 }
+#security code { display:block; overflow-wrap:anywhere; background:var(--raised); padding:10px; border-radius:10px; font-size:14px; text-align:center; user-select:all }
+.account,.admin-nav { flex-wrap:wrap }
+@media(max-width:780px) {
+  .masthead { flex-wrap:wrap }
+  .account { gap:8px }
+  #employee { max-width:64vw }
+  #security .dialog-top { gap:10px }
+  #security .quiet { font-size:14px; padding:7px 9px }
+  #file-form { min-width:0; grid-template-columns:minmax(0,1fr) }
+}
+@media print { #security, #file-dialog, #otp-entry { display:none !important } }

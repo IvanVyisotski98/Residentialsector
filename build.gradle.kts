@@ -24,6 +24,10 @@ repositories {
 }
 
 dependencies {
+    implementation("org.apache.poi:poi-ooxml:5.5.1")
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("dev.samstevens.totp:totp:1.7.1") { isTransitive = false }
+    implementation("commons-codec:commons-codec:1.20.0")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-webmvc")

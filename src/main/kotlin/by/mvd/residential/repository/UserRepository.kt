@@ -12,6 +12,10 @@ import org.springframework.stereotype.Repository
 
 @Repository
 interface UserRepository : JpaRepository<User, Long>, JpaSpecificationExecutor<User> {
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update User u set u.accessVersion = u.accessVersion + 1 where u.id = :id and u.accessVersion = :version")
+    fun renewSessions(id: Long, version: Long): Int
+
     fun countByBlockedTrue(): Long
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)

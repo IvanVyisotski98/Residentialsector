@@ -7,7 +7,8 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 
-@RestControllerAdvice(assignableTypes = [AuthController::class, WebJournalController::class])
+@RestControllerAdvice(assignableTypes = [AuthController::class, WebJournalController::class,
+    CitizenExportController::class, AccountSecurityController::class])
 class LoginPauseHandler {
     @ExceptionHandler(LoginPaused::class)
     fun paused(pause: LoginPaused): ResponseEntity<Void> =

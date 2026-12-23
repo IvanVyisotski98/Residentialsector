@@ -27,7 +27,8 @@
       document.querySelector("dialog[open], .council-picker button:not([hidden])") ||
       [...document.querySelectorAll("form[data-unapplied]")].some(form => !form.closest("[hidden]")) ||
       (!document.getElementById("signin").hidden &&
-        (document.getElementById("login").value || document.getElementById("password").value));
+        (document.getElementById("login").value || document.getElementById("password").value ||
+          document.getElementById("login-code").value));
   }
 
   function notify(message) {
