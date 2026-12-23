@@ -4,6 +4,7 @@ import by.mvd.residential.security.CurrentUserResolver
 import by.mvd.residential.controller.SectorLogController
 import by.mvd.residential.controller.ProfileController
 import by.mvd.residential.controller.DashboardController
+import by.mvd.residential.controller.AndroidReleaseController
 import by.mvd.residential.controller.ReviewController
 import by.mvd.residential.model.entity.AccessRole
 import org.springframework.web.method.HandlerMethod
@@ -38,6 +39,7 @@ class ApiAuthentication(private val sessions: CurrentUserResolver) : WebMvcConfi
             SectorLogController::class.java, ProfileController::class.java, DashboardController::class.java ->
                 user.accessRole == AccessRole.OFFICER
             ReviewController::class.java -> user.accessRole.supervisor
+            AndroidReleaseController::class.java -> user.accessRole != AccessRole.ADMIN
             else -> false
         }
         if (!allowed) {

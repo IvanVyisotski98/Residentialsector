@@ -17,6 +17,8 @@ const logoutFlag = "journal-logout-pending";
 
 function reset() {
   generation++;
+  $("android-apk").hidden = $("android-message").hidden = true;
+  $("android-apk").disabled = false;
   resetSecurity();
   closeManagement();
   resetOverview();
@@ -104,6 +106,7 @@ function showEmployee(person) {
   $("account").hidden = false;
   $("role-label").textContent = person.roleLabel || "";
   viewerRole = person.role;
+  void showAndroidRelease();
   startSecurity();
   exportAllowed = person.canExport === true;
   const admin = person.role === "ADMIN";
@@ -127,6 +130,44 @@ function showEmployee(person) {
   armIdle();
   void loadPage(0);
 }
+async function showAndroidRelease() {
+  const gen = generation;
+  const button = $("android-apk");
+  const status = $("android-message");
+  try {
+    const info = await api("android");
+    if (!info || gen !== generation) return;
+    button.textContent = "Скачать для Android · " + info.name;
+    button.hidden = false;
+    button.onclick = async () => {
+      button.disabled = true;
+      status.textContent = "Загружаем приложение и проверяем файл…";
+      status.hidden = false;
+      try {
+        const file = await api("android/" + info.code, "GET", undefined, true);
+        const checksum = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+        const hex = Array.from(new Uint8Array(checksum), b => b.toString(16).padStart(2, "0")).join("");
+        if (file.size !== info.bytes || hex !== info.sha256) throw new Error();
+        if (gen !== generation) return;
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(file);
+        link.download = "ResidentialSector-" + info.name + ".apk";
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        status.textContent = "Файл проверен. Откройте его на телефоне и выберите «Обновить». Прежнюю версию удалять не нужно. Если установка запрещена, обратитесь к администратору.";
+      } catch (error) {
+        if (gen !== generation) return;
+        report(error, "android-message", "Загрузка прервалась. Проверьте сеть и повторите попытку.");
+        if (error.status === 404) void showAndroidRelease();
+      } finally {
+        if (gen === generation) button.disabled = false;
+      }
+    };
+  } catch { /* Журнал остаётся доступен, пока сервер обновляется. */ }
+}
+
 async function restore() {
   reset();
   const version = generation;
@@ -1074,3 +1115,4 @@ $("management-filter").addEventListener("submit",event=>{
 });
 $("management-prev").addEventListener("click",()=>void loadManagement(managementPage - 1));
 $("management-next").addEventListener("click",()=>void loadManagement(managementPage + 1));
+
