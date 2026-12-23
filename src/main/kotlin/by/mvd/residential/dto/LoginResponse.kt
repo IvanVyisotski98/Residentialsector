@@ -6,4 +6,6 @@ data class LoginResponse(
     val userId: Long,
     val role: String,
     val scope: String
-)
+) {
+    override fun toString() = "LoginResponse([redacted])"
+}

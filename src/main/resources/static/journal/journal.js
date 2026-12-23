@@ -67,14 +67,25 @@ function signIn(message = "") {
   $("login-message").textContent = message;
   $("login").focus({preventScroll:true});
 }
+let pendingRequests = 0;
 async function api(path, method = "GET", data, binary = false) {
+  pendingRequests++;
+  try {
+    return await sendRequest(path, method, data, binary);
+  } finally {
+    pendingRequests--;
+  }
+}
+async function sendRequest(path, method, data, binary) {
   const response = await fetch("/web/" + path, {
     method, credentials: "same-origin", mode: "same-origin", cache: "no-store", redirect: "error",
     signal: requests.signal,
     headers: data === undefined ? {"X-Journal-Request":"1"} : {"X-Journal-Request":"1", "Content-Type":"application/json"},
     body: data === undefined ? undefined : JSON.stringify(data)
   });
-  if (!response.ok) throw Object.assign(new Error(), { status: response.status });
+  if (!response.ok) throw Object.assign(new Error(), {
+    status: response.status, retryAfter: Number(response.headers.get("Retry-After"))
+  });
   return response.status === 204 ? null : binary ? response.blob() : response.json();
 }
 function armIdle() {
@@ -141,7 +152,10 @@ $("login-form").addEventListener("submit", async event => {
     showEmployee(employee);
   } catch (error) {
     if (version !== generation) return;
-    $("login-message").textContent = error.status === 401 ? "Неверный логин или пароль." : "Не удалось связаться с сервером. Повторите вход.";
+    const seconds = Number.isInteger(error.retryAfter) && error.retryAfter > 0 ? error.retryAfter : 60;
+    $("login-message").textContent = error.status === 429
+      ? `Слишком много попыток входа. Повторите через ${seconds} с.`
+      : error.status === 401 ? "Неверный логин или пароль." : "Не удалось связаться с сервером. Повторите вход.";
     $("password").focus();
   } finally { if (version === generation) $("enter").disabled = false; }
 });
@@ -335,6 +349,7 @@ function applyFilters(keepPage = false) {
   } else if (period === "custom") {
     next.from = $("date-from").value; next.through = $("date-through").value;
   }
+  delete $("filters").dataset.unapplied;
   const target = keepPage && Object.keys(next).every(key => next[key] === filters[key]) ? page : 0;
   filters = next;
   void loadPage(target);
@@ -458,6 +473,7 @@ async function loadEvents(number) {
     return;
   }
   try {
+    delete $("activity-filter").dataset.unapplied;
     const result = await api("accounts/activity/search","POST",input);
     if (turn !== eventTurn) return;
     armIdle();
@@ -651,6 +667,7 @@ function staffRow(user) {
   return row;
 }
 async function staffList(number, message = "") {
+  delete $("staff-filter").dataset.unapplied;
   const turn = ++staffTurn;
   $("staff-message").textContent = "Загружаем сотрудников…";
   try {

@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#174565">
   <title>Жилой сектор · Журнал участка</title>
-  <link rel="icon" href="/journal/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/journal/journal.css">
-  <script src="/journal/journal.js" defer></script>
+  <link rel="icon" href="/journal/mark.svg?v=@JOURNAL_VERSION@" type="image/svg+xml">
+  <link rel="stylesheet" href="/journal/journal.css?v=@JOURNAL_VERSION@">
+  <script src="/journal/journal.js?v=@JOURNAL_VERSION@" defer></script>
+  <script src="/journal/update.js?v=@JOURNAL_VERSION@" defer></script>
 </head>
 <body>
 <svg class="sr" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -16,16 +17,17 @@
   <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
 <header class="masthead">
-  <div class="brand"><img width="38" height="38" src="/journal/mark.svg" alt="">Жилой сектор</div>
+  <div class="brand"><img width="38" height="38" src="/journal/mark.svg?v=@JOURNAL_VERSION@" alt="">Жилой сектор</div>
   <div id="account" class="account" hidden><span class="avatar" aria-hidden="true"><svg><use href="#person"/></svg></span><div><span id="employee"></span><small id="role-label"></small></div><button id="logout" class="quiet" type="button">Выйти</button></div>
   <span class="header-caption" id="header-caption">Служебный журнал</span>
 </header>
 <main>
+  <p id="update-notice" role="status" hidden></p>
   <p id="startup" class="startup" role="status">Открываем журнал…</p>
   <section id="signin" class="signin" aria-labelledby="signin-title" hidden>
     <div class="cover">
       <div class="cover-copy"><h2>Журнал участка</h2><p>Карточки жителей и помещений вашего участка</p></div>
-      <img class="district" src="/journal/district.svg" alt="">
+      <img class="district" src="/journal/district.svg?v=@JOURNAL_VERSION@" alt="">
     </div>
     <div class="login-panel">
       <form id="login-form" method="post">
@@ -40,7 +42,7 @@
   </section>
   <section id="staff" aria-labelledby="staff-title" hidden>
     <div class="journal-heading">
-      <img class="district" src="/journal/district.svg" alt="">
+      <img class="district" src="/journal/district.svg?v=@JOURNAL_VERSION@" alt="">
       <div><h1 id="staff-title" tabindex="-1">Панель администратора</h1><p id="staff-welcome"></p></div>
       <button id="new-account" type="button" class="secondary">Добавить сотрудника</button>
     </div>
@@ -110,7 +112,7 @@
     </div>
     <section class="summary" aria-label="Отработка жилого сектора">
       <button type="button" id="overview-toggle" aria-controls="territories" aria-expanded="false" disabled>
-        <img src="/journal/district.svg" class="district" alt="">
+        <img src="/journal/district.svg?v=@JOURNAL_VERSION@" class="district" alt="">
         <span class="summary-caption">Отработка жилого сектора</span>
         <span class="summary-content">
           <strong id="percent">—</strong>
@@ -131,7 +133,7 @@
         </div>
         <div id="area-list"></div>
         <p id="area-empty" hidden>Территорий с таким названием нет.</p>
-        <p class="area-source"><a href="/journal/councils.tsv" download>Справочник сельсоветов</a> ·
+        <p class="area-source"><a href="/journal/councils.tsv?v=@JOURNAL_VERSION@" download>Справочник сельсоветов</a> ·
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© Участники OpenStreetMap</a> · ODbL 1.0, с уточнениями</p>
       </div>
     </section>

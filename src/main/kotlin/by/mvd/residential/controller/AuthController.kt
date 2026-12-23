@@ -13,7 +13,6 @@ import org.springframework.web.bind.annotation.*
 
 @RestController
 @RequestMapping("/api/auth")
-@CrossOrigin(origins = ["*"])
 class AuthController(
     private val credentials: EmployeeCredentials,
     private val sessions: CurrentUserResolver,

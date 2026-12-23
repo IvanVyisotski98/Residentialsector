@@ -418,3 +418,9 @@ details > details { margin-left:20px; padding-left:8px; border-left:2px solid va
 #excel-part-label { display:flex; align-items:center; gap:9px; margin:0 0 0 auto; flex-wrap:wrap }
 #excel-part { width:auto; min-width:155px }
 #excel-part-label:not([hidden]) + #excel { margin-left:0 }
+
+#update-notice {
+  position:sticky; top:8px; z-index:5; margin:0 0 16px; padding:12px 16px;
+  background:var(--soft); color:var(--on-soft); border:1px solid var(--primary);
+  border-radius:var(--medium); font-weight:600; box-shadow:0 3px 12px #112c4215
+}
