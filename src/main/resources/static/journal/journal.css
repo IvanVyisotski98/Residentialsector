@@ -59,6 +59,9 @@ label { display:block; font-size:14px; font-weight:600; margin-bottom:6px }
 .secondary,.quiet { color:var(--primary); background:var(--surface); border-color:var(--line) }
 .secondary:hover,.quiet:hover { background:var(--raised) }
 .quiet { background:transparent; min-height:42px; padding:7px 12px }
+#android-apk { background:var(--home); color:var(--on-home); border-color:transparent }
+#android-apk:hover { border-color:var(--accent) }
+#android-message { background:var(--soft); color:var(--on-soft); padding:14px 18px; border-radius:var(--medium); margin-bottom:16px }
 
 /* Вход */
 .signin,#filters,.scroll-table,dialog,.list-message {

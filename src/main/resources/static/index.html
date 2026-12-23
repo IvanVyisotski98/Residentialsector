@@ -21,6 +21,7 @@
 <header class="masthead">
   <div class="brand"><img width="38" height="38" src="/journal/mark.svg?v=@JOURNAL_VERSION@" alt="">Жилой сектор</div>
   <div id="account" class="account" hidden><span class="avatar" aria-hidden="true"><svg><use href="#person"/></svg></span><div><span id="employee"></span><small id="role-label"></small></div>
+    <button id="android-apk" type="button" class="quiet" hidden>Скачать для Android</button>
     <button id="security-open" type="button" class="quiet">Безопасность</button>
     <button id="logout" class="quiet" type="button">Выйти</button>
   </div>
@@ -32,6 +33,7 @@
 </header>
 <main>
   <p id="update-notice" role="status" hidden></p>
+  <p id="android-message" role="status" hidden></p>
   <p id="startup" class="startup" role="status">Открываем журнал…</p>
   <section id="signin" class="signin" aria-labelledby="signin-title" hidden>
     <div class="cover">

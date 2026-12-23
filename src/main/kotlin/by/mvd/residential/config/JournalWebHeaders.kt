@@ -10,7 +10,7 @@ import org.springframework.web.filter.OncePerRequestFilter
 class JournalWebHeaders : OncePerRequestFilter() {
     override fun shouldNotFilter(request: HttpServletRequest): Boolean {
         val path = request.requestURI.removePrefix(request.contextPath)
-        return !(path == "/" || path == "/index.html" || path.startsWith("/journal/") ||
+        return !(path == "/" || path == "/index.html" || path.startsWith("/journal/") || path.startsWith("/mobile/") ||
             path.startsWith("/web/") || path.startsWith("/api/"))
     }
 
