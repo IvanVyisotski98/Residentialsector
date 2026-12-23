@@ -15,7 +15,6 @@ import org.springframework.web.bind.annotation.*
 
 @RestController
 @RequestMapping("/api/sector-logs", "/api/me/sector-logs")
-@CrossOrigin(origins = ["*"])
 class SectorLogController(
     private val repository: SectorLogRepository,
     private val removals: RemovalRepository,

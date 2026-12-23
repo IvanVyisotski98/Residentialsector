@@ -44,7 +44,6 @@ class ApiAuthentication(private val sessions: CurrentUserResolver) : WebMvcConfi
             response.status = HttpServletResponse.SC_FORBIDDEN
             return false
         }
-        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store")
         request.setAttribute(CURRENT_USER, user)
         return true
     }

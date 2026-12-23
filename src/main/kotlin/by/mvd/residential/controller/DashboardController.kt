@@ -9,7 +9,6 @@ import org.springframework.web.bind.annotation.*
 
 @RestController
 @RequestMapping("/api/dashboard", "/api/me/dashboard")
-@CrossOrigin(origins = ["*"])
 class DashboardController(private val repository: SectorLogRepository) {
 
     @GetMapping

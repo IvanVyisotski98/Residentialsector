@@ -66,6 +66,31 @@ class WebJournalTest {
     }
 
     @Test
+    fun `одна версия для страницы ресурсов и анонимной проверки без сеанса`() {
+        val result = mvc.get("/journal/version.txt").andExpect {
+            status { isOk() }
+            header { string("Cache-Control", "no-store") }
+            header { doesNotExist("Set-Cookie") }
+        }.andReturn()
+        assertTrue(result.request.getSession(false) == null)
+        val version = result.response.contentAsString.trim()
+        assertTrue(version.matches(Regex("[0-9a-f]{64}")))
+        val html = mvc.get("/index.html").andExpect {
+            status { isOk() }
+            header { string("Cache-Control", "no-store") }
+        }.andReturn().response.contentAsString
+        assertTrue(!html.contains("@JOURNAL_VERSION@"))
+        for (path in listOf("journal.css", "journal.js", "update.js", "district.svg", "mark.svg", "councils.tsv")) {
+            assertTrue(html.contains("/journal/$path?v=$version"))
+        }
+        val script = mvc.get("/journal/update.js?v=$version").andExpect {
+            status { isOk() }
+            header { string("Cache-Control", "no-store") }
+        }.andReturn().response.contentAsString
+        assertTrue(script.contains(version))
+    }
+
+    @Test
     fun `список поиск и карточка ограничены владельцем`() {
         val a = logs.save(SectorLog(ownerId = alice.id, city = "Тестоград", fullName = "Житель А"))
         val b = logs.save(SectorLog(ownerId = bob.id, city = "Тестоград", fullName = "Житель Б"))

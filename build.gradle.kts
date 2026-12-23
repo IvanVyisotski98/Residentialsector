@@ -1,3 +1,6 @@
+import java.security.MessageDigest
+import java.util.HexFormat
+
 plugins {
     kotlin("jvm") version "2.3.21"
     kotlin("plugin.spring") version "2.3.21"
@@ -49,4 +52,25 @@ allOpen {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+}
+
+// Идентификатор одинаков на всех экземплярах одной версии сайта.
+// Время сборки и параметры конкретного сервера в него не входят.
+val journalRoot = file("src/main/resources/static")
+val journalDigest = MessageDigest.getInstance("SHA-256")
+journalRoot.walkTopDown().filter { it.isFile }
+    .sortedBy { it.relativeTo(journalRoot).invariantSeparatorsPath }
+    .forEach { resource ->
+        journalDigest.update(resource.relativeTo(journalRoot).invariantSeparatorsPath.toByteArray())
+        journalDigest.update(0.toByte())
+        journalDigest.update(MessageDigest.getInstance("SHA-256").digest(resource.readBytes()))
+    }
+val journalVersion = HexFormat.of().formatHex(journalDigest.digest())
+
+tasks.processResources {
+    inputs.property("journalVersion", journalVersion)
+    filteringCharset = "UTF-8"
+    filesMatching(listOf("static/index.html", "static/journal/update.js", "static/journal/version.txt")) {
+        filter { line: String -> line.replace("@JOURNAL_VERSION@", journalVersion) }
+    }
 }
