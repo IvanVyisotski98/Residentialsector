@@ -29,12 +29,14 @@ class CurrentUserResolver(
     private val bearer = Regex("Bearer ([A-Za-z0-9_-]{43})", RegexOption.IGNORE_CASE)
 
     @Transactional
-    fun issue(user: User): String {
+    fun issue(user: User, device: String? = null): String {
         val bytes = ByteArray(32).also(random::nextBytes)
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
         val now = Instant.now()
         sessions.deleteExpired(now)
-        sessions.save(ApiSession(hash(token), user.id, now.plus(ttl), user.accessVersion))
+        val label = device?.take(64)?.filter { it.isLetterOrDigit() || it in " .-_" }?.trim()
+        sessions.save(ApiSession(hash(token), user.id, now.plus(ttl), user.accessVersion,
+            java.util.UUID.randomUUID().toString(), label, now))
         return token
     }
 

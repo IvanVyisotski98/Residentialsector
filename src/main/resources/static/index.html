@@ -8,6 +8,7 @@
   <link rel="icon" href="/journal/mark.svg?v=@JOURNAL_VERSION@" type="image/svg+xml">
   <link rel="stylesheet" href="/journal/journal.css?v=@JOURNAL_VERSION@">
   <script src="/journal/journal.js?v=@JOURNAL_VERSION@" defer></script>
+  <script src="/journal/security.js?v=@JOURNAL_VERSION@" defer></script>
   <script src="/journal/update.js?v=@JOURNAL_VERSION@" defer></script>
 </head>
 <body>
@@ -18,7 +19,10 @@
 </svg>
 <header class="masthead">
   <div class="brand"><img width="38" height="38" src="/journal/mark.svg?v=@JOURNAL_VERSION@" alt="">Жилой сектор</div>
-  <div id="account" class="account" hidden><span class="avatar" aria-hidden="true"><svg><use href="#person"/></svg></span><div><span id="employee"></span><small id="role-label"></small></div><button id="logout" class="quiet" type="button">Выйти</button></div>
+  <div id="account" class="account" hidden><span class="avatar" aria-hidden="true"><svg><use href="#person"/></svg></span><div><span id="employee"></span><small id="role-label"></small></div>
+    <button id="security-open" type="button" class="quiet">Безопасность</button>
+    <button id="logout" class="quiet" type="button">Выйти</button>
+  </div>
   <span class="header-caption" id="header-caption">Служебный журнал</span>
 </header>
 <main>
@@ -35,6 +39,11 @@
         <p class="intro">Используйте логин и пароль от мобильного приложения.</p>
         <label for="login">Логин</label><input id="login" name="username" autocomplete="username" required maxlength="255" spellcheck="false" autocapitalize="none">
         <label for="password">Пароль</label><div class="password-field"><input id="password" type="password" name="password" autocomplete="current-password" required><button type="button" class="reveal" id="reveal" aria-label="Показать пароль" aria-pressed="false">Показать</button></div>
+        <details id="otp-entry">
+          <summary>Код двухфакторного входа</summary>
+          <label for="login-code">Код из приложения или резервный код</label>
+          <input id="login-code" type="password" maxlength="32" autocomplete="one-time-code">
+        </details>
         <p class="feedback" id="login-message" role="status"></p>
         <button id="enter" type="submit" class="primary">Войти в журнал <svg aria-hidden="true"><use href="#arrow"/></svg></button>
       </form>
@@ -55,6 +64,8 @@
     <div class="admin-nav" role="group" aria-label="Разделы управления">
       <button type="button" id="show-staff" aria-pressed="true" aria-controls="accounts-panel">Сотрудники</button>
       <button type="button" id="show-activity" aria-pressed="false" aria-controls="activity-panel">Журнал действий</button>
+      <button type="button" id="security-alerts">Уведомления <span id="notice-count" role="status">…</span></button>
+      <button type="button" id="security-devices">Устройства</button>
       <button type="button" class="quiet" id="admin-refresh">Обновить</button>
     </div>
     <p role="status" id="admin-message"></p>
@@ -197,6 +208,63 @@
     </div>
   </section>
 </main>
+<dialog id="security" aria-labelledby="security-title">
+  <div class="dialog-top"><h2 id="security-title">Безопасность</h2><button class="quiet" id="security-close" type="button">Закрыть ×</button></div>
+  <div class="dialog-body">
+    <div class="security-nav">
+      <button type="button" class="quiet" id="go-factor">Второй фактор</button>
+      <button type="button" class="quiet" id="go-devices">Устройства</button>
+      <button type="button" class="quiet" id="go-notices">Уведомления</button>
+    </div>
+    <p id="security-message" role="status"></p>
+    <section id="factor-panel" hidden>
+      <h3 id="factor-title"></h3><p id="factor-note"></p>
+      <form id="factor-begin" method="post" autocomplete="off">
+        <label>Подтвердите пароль<input id="factor-password" type="password" autocomplete="current-password" required></label>
+        <label id="old-factor">Текущий одноразовый или резервный код<input id="old-code" type="password" maxlength="32" autocomplete="one-time-code"></label>
+        <button class="primary" type="submit">Получить QR-код</button>
+      </form>
+      <form id="factor-finish" method="post" hidden autocomplete="off">
+        <p>Отсканируйте QR-код в приложении-аутентификаторе или введите ключ вручную. Подтвердите подключение в течение 5 минут.</p>
+        <canvas id="factor-qr" aria-label="QR-код для привязки аутентификатора"></canvas>
+        <code id="factor-key"></code>
+        <label>Код из шести цифр<input id="factor-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+        <button class="primary" type="submit">Подтвердить и завершить другие сеансы</button>
+      </form>
+      <div id="backup-panel" hidden>
+        <h3>Сохраните резервные коды</h3>
+        <p>Каждый код можно использовать один раз вместе с паролем. Храните их отдельно от телефона. После закрытия окна список больше не появится.</p>
+        <div id="backup-codes"></div>
+        <button class="primary" type="button" id="backup-done">Я сохранил коды</button>
+      </div>
+    </section>
+    <section id="device-panel" hidden>
+      <form id="device-search" method="post"><label id="device-filter">Точный логин сотрудника<input id="device-query" type="search" maxlength="255" autocomplete="off"></label>
+        <button type="submit" class="secondary">Обновить список</button></form>
+      <p>Показаны активные сеансы. Отзыв остановит дальнейший доступ к серверу. Он не стирает файлы и локальные записи с телефона.</p>
+      <div id="device-rows"></div>
+    </section>
+    <section id="notice-panel" hidden>
+      <div class="security-nav"><button type="button" id="notice-new" class="quiet">Новые</button><button type="button" class="quiet" id="notice-seen">Просмотренные</button></div>
+      <div id="notice-rows"></div>
+      <div class="security-nav"><button type="button" class="quiet" id="notice-back">Назад</button><button type="button" class="quiet" id="notice-next">Далее</button></div>
+    </section>
+  </div>
+</dialog>
+<dialog id="file-dialog" aria-labelledby="file-title">
+  <div class="dialog-top"><h2 id="file-title">Защищённый Excel</h2><button type="button" class="quiet" id="file-cancel">Отмена</button></div>
+  <form class="dialog-body" id="file-form" method="post" autocomplete="off">
+    <p id="file-summary"></p>
+    <p>Подтвердите каждую выгрузку новым кодом из приложения-аутентификатора. Резервный код для этого не подходит.</p>
+    <label>Пароль учётной записи<input id="file-user-password" type="password" required autocomplete="current-password"></label>
+    <label>Новый код из шести цифр<input id="file-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+    <p>Сохраните файл только в защищённой служебной папке. Задайте отдельный пароль от 16 до 64 символов. Сервер не сохраняет пароль и не сможет восстановить его.</p>
+    <label>Пароль для открытия файла<input id="file-password" type="password" minlength="16" maxlength="64" required autocomplete="new-password"></label>
+    <label>Повторите пароль<input id="file-repeat" type="password" minlength="16" maxlength="64" required autocomplete="new-password"></label>
+    <span id="file-error" role="status"></span>
+    <button class="primary" type="submit">Скачать зашифрованный файл</button>
+  </form>
+</dialog>
 <dialog id="management" aria-labelledby="management-title">
   <div class="dialog-top"><h2 id="management-title"></h2><button type="button" class="quiet" id="management-close">Закрыть ×</button></div>
   <div class="dialog-body">

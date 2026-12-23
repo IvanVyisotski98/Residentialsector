@@ -19,5 +19,11 @@ class ApiSession(
     val expiresAt: Instant,
     @ColumnDefault("0")
     @Column(name = "access_version", nullable = false)
-    val accessVersion: Long = 0
+    val accessVersion: Long = 0,
+    @Column(name = "device_ref", length = 36)
+    var deviceRef: String? = null,
+    @Column(name = "device_label", length = 80)
+    val deviceLabel: String? = null,
+    @Column(name = "issued_at")
+    val issuedAt: Instant? = null
 )

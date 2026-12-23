@@ -17,6 +17,7 @@ const logoutFlag = "journal-logout-pending";
 
 function reset() {
   generation++;
+  resetSecurity();
   closeManagement();
   resetOverview();
   resetAdmin();
@@ -50,6 +51,7 @@ function reset() {
   $("received-at").textContent = "";
   $("received-at").removeAttribute("datetime");
   $("login-form").reset();
+  $("otp-entry").open = false;
   $("password").type = "password";
   $("reveal").textContent = "Показать";
   $("reveal").setAttribute("aria-label", "Показать пароль");
@@ -102,6 +104,7 @@ function showEmployee(person) {
   $("account").hidden = false;
   $("role-label").textContent = person.roleLabel || "";
   viewerRole = person.role;
+  startSecurity();
   exportAllowed = person.canExport === true;
   const admin = person.role === "ADMIN";
   $("staff").hidden = !admin;
@@ -139,7 +142,8 @@ async function restore() {
 $("login-form").addEventListener("submit", async event => {
   event.preventDefault();
   const version = generation;
-  const input = {login: $("login").value.trim(), password: $("password").value};
+  const input = {login: $("login").value.trim(), password: $("password").value, code: $("login-code").value.trim()};
+  $("login-code").value = "";
   $("password").value = "";
   $("login-message").textContent = "";
   $("enter").disabled = true;
@@ -153,9 +157,11 @@ $("login-form").addEventListener("submit", async event => {
   } catch (error) {
     if (version !== generation) return;
     const seconds = Number.isInteger(error.retryAfter) && error.retryAfter > 0 ? error.retryAfter : 60;
+    if (error.status === 428) $("otp-entry").open = true;
     $("login-message").textContent = error.status === 429
       ? `Слишком много попыток входа. Повторите через ${seconds} с.`
-      : error.status === 401 ? "Неверный логин или пароль." : "Не удалось связаться с сервером. Повторите вход.";
+      : error.status === 428 ? "Введите пароль повторно и укажите одноразовый код."
+      : error.status === 401 ? "Проверьте логин, пароль и код входа." : "Не удалось связаться с сервером. Повторите вход.";
     $("password").focus();
   } finally { if (version === generation) $("enter").disabled = false; }
 });
@@ -257,15 +263,15 @@ $("excel").addEventListener("click", async () => {
   if (!exportAllowed || exporting || filters.category !== "RESIDENTS" || !exportCount) return;
   const part = exportCount > 10000 ? Number($("excel-part").value) : null;
   const range = part == null ? "со всех страниц" : "за выбранную часть списка " + $("excel-part").selectedOptions[0].textContent;
-  if (!confirm("Скачать полные сведения о гражданах " + range + "? Сейчас найдено " + formatCount(exportCount) +
-    ".\nФайл содержит персональные данные. Сохраните его в защищённом месте. Действие будет записано в журнал.")) return;
   const version = generation, turn = listRequest;
+  const approval = await protectDownload("Полные сведения " + range + ". Найдено граждан — " + formatCount(exportCount) + ".");
+  if (!approval || version !== generation || turn !== listRequest || exporting) return;
   exporting = true;
   updateExport();
   let message;
   try {
     const path = "records/excel?expected=" + exportCount + (part == null ? "" : "&part=" + part);
-    const file = await api(path,"POST", filters, true);
+    const file = await api(path,"POST", { filters, ...approval }, true);
     if (version !== generation) return;
     if (!file) { message = "Граждан по этим условиям больше нет. Обновите список."; return; }
     const link = document.createElement("a");
@@ -277,11 +283,14 @@ $("excel").addEventListener("click", async () => {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     armIdle();
-    message = "Файл сформирован. Проверьте загрузки браузера.";
+    message = "Зашифрованный файл готов. Проверьте загрузки браузера.";
   } catch (error) {
     if (version !== generation || error.name === "AbortError") return;
     if (error.status === 401) { signIn("Права или сеанс изменились. Войдите снова."); return; }
-    message = error.status === 403 ? "У вас нет разрешения на выгрузку." : [409,413].includes(error.status) ?
+    message = error.status === 428 ? "Подключите второй фактор в разделе «Безопасность»." :
+      error.status === 429 ? "Достигнут лимит. Подождите минуту и попробуйте снова." :
+      error.status === 422 ? "Задайте отдельный пароль для файла длиной от 16 до 64 символов." :
+      error.status === 403 ? "Выгрузка не подтверждена. Проверьте разрешение, пароль и свежий код." : [409,413].includes(error.status) ?
       "Список изменился. Обновите результаты и повторите выгрузку." : "Не удалось сформировать Excel. Повторите попытку.";
   } finally {
     if (version === generation) {

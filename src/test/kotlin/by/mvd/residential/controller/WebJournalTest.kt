@@ -80,7 +80,7 @@ class WebJournalTest {
             header { string("Cache-Control", "no-store") }
         }.andReturn().response.contentAsString
         assertTrue(!html.contains("@JOURNAL_VERSION@"))
-        for (path in listOf("journal.css", "journal.js", "update.js", "district.svg", "mark.svg", "councils.tsv")) {
+        for (path in listOf("journal.css", "journal.js", "security.js", "update.js", "district.svg", "mark.svg", "councils.tsv")) {
             assertTrue(html.contains("/journal/$path?v=$version"))
         }
         val script = mvc.get("/journal/update.js?v=$version").andExpect {
