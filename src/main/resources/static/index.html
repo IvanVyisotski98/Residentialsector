@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#174565">
   <title>Жилой сектор · Журнал участка</title>
   <link rel="icon" href="/journal/mark.svg?v=@JOURNAL_VERSION@" type="image/svg+xml">
+  <script src="/journal/theme.js?v=@JOURNAL_VERSION@"></script>
   <link rel="stylesheet" href="/journal/journal.css?v=@JOURNAL_VERSION@">
   <script src="/journal/journal.js?v=@JOURNAL_VERSION@" defer></script>
   <script src="/journal/security.js?v=@JOURNAL_VERSION@" defer></script>
@@ -24,6 +25,10 @@
     <button id="logout" class="quiet" type="button">Выйти</button>
   </div>
   <span class="header-caption" id="header-caption">Служебный журнал</span>
+  <button id="theme-toggle" class="quiet" type="button" aria-label="Сменить тему">
+    <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a9 9 0 0 1-10-10 9 9 0 1 0 10 10Z"/></svg>
+    <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
+  </button>
 </header>
 <main>
   <p id="update-notice" role="status" hidden></p>
