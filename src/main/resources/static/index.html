@@ -94,6 +94,24 @@
       <p id="staff-hint"></p>
       <div class="staff-actions"><button type="submit" class="primary">Создать</button><button type="button" class="quiet" id="cancel-account">Отмена</button></div>
     </form>
+    <section id="mobile-summary" aria-labelledby="mobile-heading" hidden>
+      <div class="mobile-overview">
+        <div class="mobile-progress">
+          <h2 id="mobile-heading">Приложение Android</h2>
+          <progress id="mobile-progress" max="1" value="0" aria-label="Обновились"></progress>
+          <small id="mobile-total"></small>
+        </div>
+        <div class="mobile-options" role="group" aria-label="Отфильтровать активных сотрудников по версии приложения">
+          <button type="button" data-mobile="CURRENT" aria-pressed="false" aria-controls="staff-list"><strong id="mobile-current">—</strong>Обновились</button>
+          <button type="button" data-mobile="OUTDATED" aria-pressed="false" aria-controls="staff-list"><strong id="mobile-outdated">—</strong>Не обновились</button>
+          <button type="button" data-mobile="UNKNOWN" aria-pressed="false" aria-controls="staff-list"><strong id="mobile-unknown">—</strong>Нет данных</button>
+        </div>
+      </div>
+      <details class="mobile-help"><summary>Как учитываются телефоны</summary>
+        <p>Сводка охватывает всех активных сотрудников с доступом к Android. Учитываем сведения за последние <span id="mobile-days"></span> дней. Если хотя бы на одном из этих телефонов установлена старая версия, сотрудник попадает в «Не обновились».</p>
+        <p>«Нет данных» означает, что свежих сведений нет. Версию сообщают приложения начиная с 1.4 после входа и при проверке обновлений. Скачивание файла не подтверждает установку.</p>
+      </details>
+    </section>
     <form id="staff-filter" class="admin-filter" autocomplete="off">
       <label>Поиск сотрудника<input id="staff-search" type="search" maxlength="255" placeholder="ФИО, логин, отдел или территория"></label>
       <label>Роль<select id="role-filter"><option value="">Все роли</option><option value="ADMIN">Администратор</option></select></label>

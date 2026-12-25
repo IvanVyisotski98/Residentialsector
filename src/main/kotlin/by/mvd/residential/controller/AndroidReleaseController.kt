@@ -1,5 +1,8 @@
 package by.mvd.residential.controller
 
+import by.mvd.residential.config.CURRENT_USER
+import by.mvd.residential.model.entity.User
+import jakarta.validation.Valid
 import by.mvd.residential.repository.UserRepository
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -169,7 +172,13 @@ class AndroidPackages(private val db: JdbcTemplate, manager: PlatformTransaction
 
 @RestController
 class AndroidReleaseController(private val packages: AndroidPackages, private val publisher: AndroidPublisher,
-                               private val users: UserRepository) {
+                               private val users: UserRepository, private val inventory: AndroidInventory) {
+    @PostMapping("/api/android/installation", consumes = ["application/json"])
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun report(@RequestAttribute(CURRENT_USER) employee: User, @Valid @RequestBody report: InstallationReport) {
+        inventory.report(employee, report)
+    }
+
     // Без входа доступен только номер последнего выпуска с размером и контрольной суммой.
     @GetMapping("/mobile/version")
     fun latest(): ResponseEntity<AndroidVersion> = packages.current()?.let { ResponseEntity.ok(it) }

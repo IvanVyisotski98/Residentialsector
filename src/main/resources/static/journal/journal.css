@@ -369,6 +369,43 @@ details > details { margin-left:20px; padding-left:8px; border-left:2px solid va
   .plan-editor { flex-wrap:wrap }
 }
 /* Панель администратора */
+#mobile-summary { border:1px solid var(--line); background:var(--surface); padding:18px; border-radius:var(--large); margin-bottom:14px }
+.mobile-overview { display:grid; grid-template-columns:1fr 2fr; gap:26px; align-items:center }
+.mobile-progress h2 { font-size:19px; line-height:1.35 }
+.mobile-progress progress { display:block; width:100%; height:9px; margin:12px 0 7px; background:var(--raised); border:0; border-radius:20px; overflow:hidden; accent-color:var(--accent) }
+.mobile-progress progress::-webkit-progress-bar { background:var(--raised) }
+.mobile-progress progress::-webkit-progress-value { background:var(--accent) }
+.mobile-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px }
+.mobile-options button { background:var(--low); color:var(--ink); text-align:left; border:1px solid var(--line); padding:10px 16px; border-radius:var(--medium); font-weight:600; font-size:14px }
+.mobile-options strong { display:block; font-size:24px; font-variant-numeric:tabular-nums; color:var(--muted) }
+.mobile-options button[data-mobile="CURRENT"] strong,.staff-row [data-status="CURRENT"] > .phone-state,.staff-row [data-status="CURRENT"] > summary .phone-state { color:var(--accent) }
+.mobile-options button[data-mobile="OUTDATED"] { background:var(--vacant); color:var(--on-vacant); border-color:transparent }
+.mobile-options button[data-mobile="OUTDATED"] strong { color:inherit }
+.mobile-options button:hover { border-color:var(--primary) }
+.mobile-options button[aria-pressed=true] { border-color:var(--primary); box-shadow:inset 0 0 0 1px var(--primary); color:var(--on-soft); background:var(--soft) }
+.mobile-options button[aria-pressed=true] strong { color:inherit }
+.mobile-progress small,.mobile-help,.phone-list,.phone-info { font-size:14px; color:var(--muted) }
+.mobile-help { margin-top:10px }
+.mobile-help p { margin:8px 0 0; max-width:90ch }
+.mobile-help summary,.phone-list summary { color:var(--primary); cursor:pointer; font-weight:600 }
+.phone-list,.phone-empty { margin-top:9px }
+.phone-list summary { padding:7px 10px; border-radius:10px; background:var(--low) }
+.phone-list summary:focus-visible,.mobile-help summary:focus-visible { outline:3px solid var(--accent); outline-offset:3px }
+.staff-row .phone-list[data-status="OUTDATED"] summary { background:var(--vacant); color:var(--on-vacant) }
+.staff-row .phone-list[data-status="OUTDATED"] summary .phone-state { color:inherit }
+.phone-info { padding:9px 0; border-bottom:1px solid var(--line) }
+.phone-info b { color:var(--ink) }
+.staff-row .phone-info[data-status="OUTDATED"] .phone-state { background:var(--vacant); color:var(--on-vacant); padding:2px 6px; border-radius:6px; width:fit-content }
+@media (max-width:900px) {
+  .mobile-overview { grid-template-columns:1fr; gap:12px }
+  .mobile-options button { padding:9px 11px }
+}
+@media (max-width:550px) {
+  #mobile-summary { padding:14px }
+  .mobile-options { grid-template-columns:1fr; gap:6px }
+  .mobile-options button { display:flex; flex-direction:row-reverse; justify-content:space-between; align-items:center; min-height:44px }
+  .mobile-options strong { font-size:18px }
+}
 .admin-overview { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px }
 .admin-overview button { display:grid; gap:4px; background:var(--surface); color:var(--ink); text-align:left; border:1px solid var(--line); padding:16px 20px; border-radius:var(--large) }
 .admin-overview button:hover { border-color:var(--primary); background:var(--low) }
@@ -377,7 +414,8 @@ details > details { margin-left:20px; padding-left:8px; border-left:2px solid va
 .admin-overview span { font-size:15px; font-weight:600 }
 .admin-overview small,.audit-note,.event-row small,.event-row time { display:block; font-size:14px; color:var(--muted) }
 .admin-nav { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:24px 0 16px; border-bottom:1px solid var(--line); padding-bottom:12px }
-.admin-nav button[aria-pressed] { border:none; background:none; color:var(--muted); font-weight:600; padding:11px 16px; border-radius:var(--medium) }
+.admin-nav button:not(.quiet) { border:none; background:none; color:var(--muted); font-weight:600; padding:11px 16px; border-radius:var(--medium) }
+.admin-nav button:not(.quiet):hover { background:var(--raised); color:var(--ink) }
 .admin-nav button[aria-pressed=true] { color:var(--on-soft); background:var(--soft) }
 #admin-refresh,#excel { margin-left:auto }
 .admin-filter { display:flex; flex-wrap:wrap; align-items:flex-end; padding:18px; border-radius:var(--large); border:1px solid var(--line); background:var(--surface); gap:12px }
@@ -410,7 +448,7 @@ details > details { margin-left:20px; padding-left:8px; border-left:2px solid va
 }
 @media (max-width:600px) {
   .admin-nav { gap:5px }
-  .admin-nav button[aria-pressed] { font-size:14px; padding:10px }
+  .admin-nav button:not(.quiet) { font-size:14px; padding:10px }
   .staff-row,.event-row { grid-template-columns:1fr; gap:10px }
   #admin-refresh,#excel { margin-left:0 }
   .admin-filter label,#activity-filter label:nth-child(2) { flex-basis:100% }

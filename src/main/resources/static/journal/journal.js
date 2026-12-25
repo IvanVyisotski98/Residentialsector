@@ -465,7 +465,36 @@ const clock = new Intl.DateTimeFormat("ru-RU", {timeZone:"Europe/Minsk", dateSty
 const minskDay = () => new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Minsk"}).format(new Date());
 for (const opt of $("staff-role").options) $("role-filter").append(opt.cloneNode(true));
 
+let mobileFilter = null;
+const mobileButtons = Array.from(document.querySelectorAll("[data-mobile]"));
+function setMobileFilter(value) {
+  mobileFilter = value;
+  for (const button of mobileButtons) button.setAttribute("aria-pressed", String(value === button.dataset.mobile));
+}
+for (const button of mobileButtons) button.onclick = () => {
+  const next = mobileFilter === button.dataset.mobile ? null : button.dataset.mobile;
+  setMobileFilter(next);
+  if (next && $("role-filter").value === "ADMIN") $("role-filter").value = "";
+  if (next) $("block-filter").value = "false";
+  else $("block-filter").value = "";
+  void staffList(0);
+};
+function showMobileSummary(summary) {
+  $("mobile-summary").hidden = !summary;
+  if (!summary) return;
+  $("mobile-heading").textContent = summary.release ? "Android · версия " + summary.release : "Приложение Android";
+  $("mobile-total").textContent = "Обновились " + formatCount(summary.current) + " из " + formatCount(summary.active) + " сотрудников";
+  $("mobile-progress").max = Math.max(1,summary.active);
+  $("mobile-progress").value = summary.current;
+  $("mobile-days").textContent = summary.days;
+  for (const key of ["current","outdated","unknown"]) $("mobile-" + key).textContent = formatCount(summary[key]);
+}
 function resetAdmin() {
+  setMobileFilter(null);
+  $("mobile-summary").hidden = true;
+  $("mobile-summary").querySelector("details").open = false;
+  for (const id of ["mobile-heading","mobile-total","mobile-current","mobile-outdated","mobile-unknown"]) $(id).textContent = "";
+  $("mobile-progress").value = 0;
   eventTurn++; summaryTurn++;
   editing = null;
   $("staff-filter").reset();
@@ -549,6 +578,7 @@ function activities(login="",operation="") {
 $("all-staff").onclick = () => { switchPanel(false); $("staff-filter").reset(); };
 $("blocked-staff").onclick = () => {
   switchPanel(false);
+  setMobileFilter(null);
   $("staff-search").value = $("role-filter").value = "";
   $("block-filter").value = "true";
   void staffList(0);
@@ -565,14 +595,19 @@ $("activity-filter").onsubmit = e => { e.preventDefault(); void loadEvents(0); }
 $("event-prev").onclick = () => void loadEvents(eventPage - 1);
 $("event-next").onclick = () => void loadEvents(eventPage + 1);
 $("staff-filter").onsubmit = e => { e.preventDefault(); void staffList(0); };
-for (const id of ["role-filter","block-filter"]) $(id).onchange = () => void staffList(0);
+for (const id of ["role-filter","block-filter"]) $(id).onchange = () => {
+  if ($("role-filter").value === "ADMIN" || $("block-filter").value !== "false") setMobileFilter(null);
+  void staffList(0);
+};
 for (const id of ["staff-filter","activity-filter"]) $(id).addEventListener("reset", () => {
+  if (id === "staff-filter") setMobileFilter(null);
   const version = generation;
-  queueMicrotask(() => {
+  // При нажатии «Сбросить» браузер возвращает исходные значения после события reset.
+  setTimeout(() => {
     if (version === generation && viewerRole === "ADMIN") {
       if (id === "staff-filter") void staffList(0); else void loadEvents(0);
     }
-  });
+  }, 0);
 });
 
 function openEditor(user) {
@@ -668,6 +703,29 @@ $("account-form").addEventListener("submit", async event => {
       "Не удалось сохранить данные. Проверьте поля и подключение.");
   } finally { button.disabled = false; }
 });
+function phoneBadge(mobile) {
+  const phones = mobile.phones;
+  const state = mobile.status;
+  const label = {CURRENT:"Актуальная", OUTDATED:"Нужно обновить", UNKNOWN:"Нет свежих данных"};
+  if (!phones.length) return element("span","Android · нет данных","phone-empty");
+  const details = element("details",undefined,"phone-list");
+  const versions = [...new Set(phones.map(p => p.name))];
+  const title = element("summary");
+  title.append(element("b","Android " + versions.join(", ")), element("span",label[state],"phone-state"));
+  details.dataset.status = state;
+  details.append(title);
+  for (const item of phones) {
+    const row = element("div",undefined,"phone-info");
+    row.dataset.status = item.status;
+    const date = new Date(item.reportedAt).toLocaleString("ru-RU", {
+      timeZone:"Europe/Minsk", day:"2-digit", month:"2-digit", year:"numeric", hour:"2-digit", minute:"2-digit"
+    });
+    row.append(element("b",item.model),element("span","Версия " + item.name + " · сборка " + item.code),
+      element("span",label[item.status],"phone-state"),element("span",date + " · Минск"));
+    details.append(row);
+  }
+  return details;
+}
 function staffRow(user) {
   const row = element("div",undefined,"staff-row");
   const name = element("div");
@@ -689,6 +747,7 @@ function staffRow(user) {
     role.append(element("span",permission,"access-note"));
   }
   const tools = element("div",undefined,"staff-tools");
+  if (user.mobile) role.append(phoneBadge(user.mobile));
   const history = element("button","Действия","quiet");
   history.type = "button";
   history.onclick = () => activities(user.login);
@@ -723,11 +782,12 @@ async function staffList(number, message = "") {
   try {
     const blocked = $("block-filter").value;
     const result = await api("accounts/search","POST", {page:number, query:$("staff-search").value.trim(),
-      role:$("role-filter").value || null, blocked:blocked === "" ? null : blocked === "true"});
+      role:$("role-filter").value || null, blocked:blocked === "" ? null : blocked === "true", mobile:mobileFilter});
     if (turn !== staffTurn) return;
     armIdle();
     if (number > 0 && number >= result.pages) return staffList(Math.max(0,result.pages - 1), message);
     staffPage = number;
+    showMobileSummary(result.mobile);
     $("staff-message").textContent = message || (result.total ? "" : "Подходящих сотрудников нет.");
     $("staff-count").textContent = "Всего: " + result.total;
     $("staff-list").replaceChildren(...result.accounts.map(staffRow));
@@ -736,7 +796,12 @@ async function staffList(number, message = "") {
     $("staff-prev").disabled = number === 0;
     $("staff-next").disabled = number + 1 >= result.pages;
   } catch (error) {
-    if (turn === staffTurn) report(error,"staff-message","Не удалось загрузить список сотрудников.");
+    if (turn === staffTurn) {
+      $("staff-list").replaceChildren();
+      $("staff-count").textContent = "";
+      $("staff-pager").hidden = true;
+      report(error,"staff-message","Не удалось загрузить список сотрудников.");
+    }
   }
 }
 $("staff-prev").addEventListener("click",()=>void staffList(staffPage - 1));

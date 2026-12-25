@@ -48,20 +48,22 @@ data class Assignment(
 class AccountRequest(val assignment: Assignment, val password: String,
                      val entryEnabled: Boolean = true, val exportEnabled: Boolean = false)
 data class AccessChange(val assignment: Assignment, val version: Long, val entryEnabled: Boolean, val exportEnabled: Boolean)
-data class AccountSearch(val query: String = "", val role: AccessRole? = null, val page: Int = 0, val blocked: Boolean? = null)
+data class AccountSearch(val query: String = "", val role: AccessRole? = null, val page: Int = 0, val blocked: Boolean? = null,
+                         val mobile: MobileStatus? = null)
 data class CouncilRequest(val council: String)
 data class BlockRequest(val blocked: Boolean)
 data class AccountInfo(val id: String, val login: String, val fullName: String, val role: String,
                        val roleLabel: String, val unit: String, val region: String?, val district: String?, val blocked: Boolean,
-                       val council: String?, val entryEnabled: Boolean, val exportEnabled: Boolean, val version: Long)
-data class AccountPage(val accounts: List<AccountInfo>, val pages: Int, val total: Long)
-private fun User.info() = AccountInfo(id.toString(), login, fullName, accessRole.name, accessRole.label,
+                       val council: String?, val entryEnabled: Boolean, val exportEnabled: Boolean, val version: Long,
+                       val mobile: MobileInventory? = null)
+data class AccountPage(val accounts: List<AccountInfo>, val pages: Int, val total: Long, val mobile: MobileSummary)
+private fun User.info(mobile: MobileInventory? = null) = AccountInfo(id.toString(), login, fullName, accessRole.name, accessRole.label,
     accessUnit.orEmpty(), accessRegion, accessDistrict, blocked, accessCouncil, accessRole == AccessRole.OFFICER && entryEnabled,
-    accessRole.supervisor && exportEnabled, accessVersion)
+    accessRole.supervisor && exportEnabled, accessVersion, mobile)
 
 @RestController
 @RequestMapping("/web/accounts")
-class AccountsController(private val users: UserRepository, private val service: AccountService) {
+class AccountsController(private val users: UserRepository, private val service: AccountService, private val inventory: AndroidInventory) {
     @GetMapping("/territories")
     fun territories(request: HttpServletRequest): Map<String, Map<String, List<String>>> {
         users.administrator(request)
@@ -86,8 +88,14 @@ class AccountsController(private val users: UserRepository, private val service:
                 .map { cb.gt(cb.locate(cb.lower(row.get<String>(it)), term), 0) }.toTypedArray())
             cb.and(*tests.toTypedArray())
         }
-        val result = users.findAll(spec, PageRequest.of(input.page, 25, Sort.by("login")))
-        return AccountPage(result.content.map { it.info() }, result.totalPages, result.totalElements)
+        val snapshot = inventory.snapshot()
+        val filtered = input.mobile?.let { spec.and(snapshot.matching(it)) } ?: spec
+        val result = users.findAll(filtered, PageRequest.of(input.page, 25, Sort.by("login")))
+        val phones = inventory.phones(result.content.map { it.id })
+        val rows = result.content.map {
+            it.info(if (it.accessRole == AccessRole.ADMIN) null else snapshot.forUser(phones[it.id].orEmpty()))
+        }
+        return AccountPage(rows, result.totalPages, result.totalElements, inventory.summary(snapshot))
     }
 
     @PostMapping(consumes = ["application/json"])
