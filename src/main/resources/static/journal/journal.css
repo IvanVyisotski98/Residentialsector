@@ -414,7 +414,8 @@ details > details { margin-left:20px; padding-left:8px; border-left:2px solid va
 .admin-overview span { font-size:15px; font-weight:600 }
 .admin-overview small,.audit-note,.event-row small,.event-row time { display:block; font-size:14px; color:var(--muted) }
 .admin-nav { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:24px 0 16px; border-bottom:1px solid var(--line); padding-bottom:12px }
-.admin-nav button[aria-pressed] { border:none; background:none; color:var(--muted); font-weight:600; padding:11px 16px; border-radius:var(--medium) }
+.admin-nav button:not(.quiet) { border:none; background:none; color:var(--muted); font-weight:600; padding:11px 16px; border-radius:var(--medium) }
+.admin-nav button:not(.quiet):hover { background:var(--raised); color:var(--ink) }
 .admin-nav button[aria-pressed=true] { color:var(--on-soft); background:var(--soft) }
 #admin-refresh,#excel { margin-left:auto }
 .admin-filter { display:flex; flex-wrap:wrap; align-items:flex-end; padding:18px; border-radius:var(--large); border:1px solid var(--line); background:var(--surface); gap:12px }
@@ -447,7 +448,7 @@ details > details { margin-left:20px; padding-left:8px; border-left:2px solid va
 }
 @media (max-width:600px) {
   .admin-nav { gap:5px }
-  .admin-nav button[aria-pressed] { font-size:14px; padding:10px }
+  .admin-nav button:not(.quiet) { font-size:14px; padding:10px }
   .staff-row,.event-row { grid-template-columns:1fr; gap:10px }
   #admin-refresh,#excel { margin-left:0 }
   .admin-filter label,#activity-filter label:nth-child(2) { flex-basis:100% }

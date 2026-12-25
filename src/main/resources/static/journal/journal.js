@@ -602,11 +602,12 @@ for (const id of ["role-filter","block-filter"]) $(id).onchange = () => {
 for (const id of ["staff-filter","activity-filter"]) $(id).addEventListener("reset", () => {
   if (id === "staff-filter") setMobileFilter(null);
   const version = generation;
-  queueMicrotask(() => {
+  // При нажатии «Сбросить» браузер возвращает исходные значения после события reset.
+  setTimeout(() => {
     if (version === generation && viewerRole === "ADMIN") {
       if (id === "staff-filter") void staffList(0); else void loadEvents(0);
     }
-  });
+  }, 0);
 });
 
 function openEditor(user) {
